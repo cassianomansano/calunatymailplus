@@ -17,39 +17,100 @@
 #calunaty-schedule-menu {
     position: absolute;
     z-index: 10000;
-    background: #fff;
-    border: 1px solid #ccc;
+    background: #1a2744 !important;
+    border: 1px solid #0d1a33 !important;
     border-radius: 6px;
-    box-shadow: 0 4px 16px rgba(0,0,0,.15);
+    box-shadow: 0 4px 16px rgba(0,0,0,.35);
     min-width: 220px;
     padding: 4px 0;
+    color: #fff !important;
+}
+
+#calunaty-snooze-menu *,
+#calunaty-schedule-menu * {
+    color: #fff !important;
+}
+
+#calunaty-snooze-menu .menu,
+#calunaty-schedule-menu .menu,
+#calunaty-snooze-menu .menu.listing,
+#calunaty-schedule-menu .menu.listing,
+#calunaty-snooze-menu ul,
+#calunaty-schedule-menu ul {
+    background: #1a2744 !important;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+#calunaty-snooze-menu .menu li,
+#calunaty-schedule-menu .menu li {
+    background: #1a2744 !important;
 }
 
 #calunaty-snooze-menu .menu li a,
 #calunaty-schedule-menu .menu li a {
     display: block;
     padding: 8px 16px;
-    color: #333;
+    color: #fff !important;
+    background: #1a2744 !important;
     text-decoration: none;
     white-space: nowrap;
     cursor: pointer;
 }
 
 #calunaty-snooze-menu .menu li a:hover,
-#calunaty-schedule-menu .menu li a:hover {
-    background-color: #f0f0f0;
+#calunaty-snooze-menu .menu li a:focus,
+#calunaty-schedule-menu .menu li a:hover,
+#calunaty-schedule-menu .menu li a:focus {
+    background-color: #2a3f6b !important;
+    color: #fff !important;
+}
+
+#calunaty-snooze-menu .menu li.separator_below,
+#calunaty-schedule-menu .menu li.separator_below {
+    border-bottom: 1px solid #2a3f6b;
 }
 
 #calunaty-snooze-custom,
 #calunaty-schedule-custom {
-    border-top: 1px solid #eee;
+    border-top: 1px solid #2a3f6b;
     padding: 10px 12px;
+    color: #fff !important;
+    background: #1a2744 !important;
+}
+
+#calunaty-snooze-custom label,
+#calunaty-schedule-custom label {
+    color: #ccd6e8 !important;
 }
 
 #calunaty-snooze-custom input,
 #calunaty-schedule-custom input {
     width: 100%;
     margin-top: 4px;
+    background: #0d1a33 !important;
+    color: #fff !important;
+    border: 1px solid #2a3f6b !important;
+    border-radius: 4px;
+    padding: 6px 8px;
+}
+
+#calunaty-snooze-custom .btn,
+#calunaty-schedule-custom .btn {
+    border: 1px solid #2a3f6b !important;
+}
+
+#calunaty-snooze-custom .btn-primary,
+#calunaty-schedule-custom .btn-primary {
+    background: #4688f1 !important;
+    border-color: #4688f1 !important;
+}
+
+#calunaty-snooze-custom .btn-secondary,
+#calunaty-schedule-custom .btn-secondary {
+    background: #2a3f6b !important;
+    border-color: #2a3f6b !important;
 }
 
 /* ===== Schedule Send button (compose) ===== */
@@ -151,21 +212,237 @@
     transition: width linear;
 }
 
-/* ===== Dark mode support ===== */
-@media (prefers-color-scheme: dark) {
-    #calunaty-snooze-menu,
-    #calunaty-schedule-menu {
-        background: #2a2a2a;
-        border-color: #444;
-    }
-
-    #calunaty-snooze-menu .menu li a,
-    #calunaty-schedule-menu .menu li a {
-        color: #ddd;
-    }
-
-    #calunaty-snooze-menu .menu li a:hover,
-    #calunaty-schedule-menu .menu li a:hover {
-        background-color: #3a3a3a;
-    }
+/* ===== Filter button ===== */
+.toolbar a.calunaty-filter::before {
+    content: "\f0b0"; /* FontAwesome filter icon */
+    font-family: "Font Awesome 5 Free", "FontAwesome";
+    font-weight: 900;
+    font-size: 1.2em;
 }
+
+.toolbar a.calunaty-filter .inner {
+    display: inline;
+}
+
+/* ===== Filter modal overlay ===== */
+#calunaty-filter-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0,0,0,.5);
+    z-index: 100000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+#calunaty-filter-modal {
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 8px 32px rgba(0,0,0,.3);
+    width: 520px;
+    max-width: 95vw;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+#calunaty-filter-modal .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px;
+    border-bottom: 1px solid #e0e0e0;
+    background: #f5f6f8;
+}
+
+#calunaty-filter-modal .modal-header h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: #333;
+}
+
+#calunaty-filter-modal .modal-close {
+    background: none;
+    border: none;
+    font-size: 22px;
+    cursor: pointer;
+    color: #666;
+    padding: 0 4px;
+    line-height: 1;
+}
+
+#calunaty-filter-modal .modal-close:hover {
+    color: #000;
+}
+
+#calunaty-filter-modal .modal-body {
+    padding: 16px 20px;
+    overflow-y: auto;
+    flex: 1;
+}
+
+#calunaty-filter-modal .modal-body .form-group {
+    margin-bottom: 12px;
+}
+
+#calunaty-filter-modal .modal-body label {
+    display: block;
+    font-weight: 500;
+    font-size: 13px;
+    margin-bottom: 4px;
+    color: #444;
+}
+
+#calunaty-filter-modal .modal-body input[type="text"],
+#calunaty-filter-modal .modal-body input[type="email"],
+#calunaty-filter-modal .modal-body select {
+    width: 100%;
+    padding: 7px 10px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    font-size: 13px;
+    box-sizing: border-box;
+}
+
+#calunaty-filter-modal .modal-body input[type="checkbox"] {
+    margin-right: 6px;
+    vertical-align: middle;
+}
+
+#calunaty-filter-modal .modal-body hr {
+    border: none;
+    border-top: 1px solid #e0e0e0;
+    margin: 16px 0;
+}
+
+#calunaty-filter-modal .modal-footer {
+    padding: 12px 20px;
+    border-top: 1px solid #e0e0e0;
+    background: #f5f6f8;
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+#calunaty-filter-modal .modal-footer .btn {
+    padding: 7px 18px;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    border: 1px solid transparent;
+}
+
+#calunaty-filter-modal .btn-primary {
+    background: #4688f1;
+    color: #fff;
+    border-color: #4688f1;
+}
+
+#calunaty-filter-modal .btn-primary:hover {
+    background: #3070d4;
+}
+
+#calunaty-filter-modal .btn-info {
+    background: #17a2b8;
+    color: #fff;
+    border-color: #17a2b8;
+}
+
+#calunaty-filter-modal .btn-info:hover {
+    background: #138496;
+}
+
+#calunaty-filter-modal .btn-secondary {
+    background: #6c757d;
+    color: #fff;
+    border-color: #6c757d;
+}
+
+#calunaty-filter-modal .btn-secondary:hover {
+    background: #5a6268;
+}
+
+/* ===== Filters settings page ===== */
+#calunaty-filters-settings {
+    max-width: 900px;
+    margin: 0 auto;
+}
+
+#calunaty-filters-settings .boxtitle {
+    font-size: 16px;
+    font-weight: 600;
+    padding: 12px 16px;
+}
+
+#calunaty-filters-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+#calunaty-filters-table th {
+    text-align: left;
+    padding: 8px 12px;
+    border-bottom: 2px solid #ddd;
+    font-size: 12px;
+    text-transform: uppercase;
+    color: #666;
+}
+
+#calunaty-filters-table td {
+    padding: 10px 12px;
+    border-bottom: 1px solid #eee;
+    font-size: 13px;
+    vertical-align: middle;
+}
+
+#calunaty-filters-table tr.filter-inactive td {
+    opacity: 0.5;
+}
+
+#calunaty-filters-table .filter-actions {
+    white-space: nowrap;
+    text-align: right;
+}
+
+#calunaty-filters-table .btn-xs {
+    padding: 3px 8px;
+    font-size: 11px;
+    border-radius: 3px;
+    border: 1px solid #ccc;
+    background: #f8f9fa;
+    cursor: pointer;
+    color: #333;
+}
+
+#calunaty-filters-table .btn-xs:hover {
+    background: #e2e6ea;
+}
+
+#calunaty-filters-table .btn-delete {
+    color: #dc3545;
+    border-color: #dc3545;
+}
+
+#calunaty-filters-table .btn-delete:hover {
+    background: #dc3545;
+    color: #fff;
+}
+
+#calunaty-filters-table .btn-toggle {
+    min-width: 52px;
+}
+
+/* Settings navigation icon for filters */
+.listbox .listing .filter::before {
+    content: "\f0b0";
+    font-family: "Font Awesome 5 Free", "FontAwesome";
+    font-weight: 900;
+}
+
+/* Dark mode — menus already dark, just ensure consistency */

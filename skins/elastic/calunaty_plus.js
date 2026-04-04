@@ -497,5 +497,267 @@ if (window.rcmail) {
             }
         });
 
+        // =====================================================================
+        // FILTERS
+        // =====================================================================
+
+        // --- Create Filter button in message toolbar ---
+        rcmail.register_command('plugin.calunaty_create_filter', function() {
+            // Fetch message data to pre-fill the modal
+            rcmail.http_post('plugin.calunaty_filter_get_data', {
+                _uid: rcmail.env.uid,
+                _mbox: rcmail.env.mailbox
+            });
+        }, false);
+
+        // Enable filter button in message view
+        if (rcmail.env.uid) {
+            rcmail.enable_command('plugin.calunaty_create_filter', true);
+        }
+
+        // Receive message data and open modal
+        rcmail.addEventListener('plugin.calunaty_filter_data_result', function(data) {
+            calunaty_filter_open_modal({
+                from: data.from || '',
+                subject: data.subject || '',
+                domain: data.domain || '',
+                body: '',
+                id: ''
+            });
+        });
+
+        // Load folder list for the move-to dropdown
+        function calunaty_filter_load_folders(selected) {
+            rcmail.http_post('plugin.calunaty_filter_folders', {});
+            rcmail._filter_folder_selected = selected || '';
+        }
+
+        rcmail.addEventListener('plugin.calunaty_filter_folders_result', function(data) {
+            var sel = $('#calunaty-filter-move-folder');
+            sel.empty();
+            sel.append('<option value="">' + escapeHtml(rcmail.get_label('calunaty_plus.filter_select_folder') || 'Selecione...') + '</option>');
+            if (data.folders) {
+                for (var i = 0; i < data.folders.length; i++) {
+                    var f = data.folders[i];
+                    var opt = $('<option></option>').val(f).text(f);
+                    if (rcmail._filter_folder_selected && f === rcmail._filter_folder_selected) {
+                        opt.prop('selected', true);
+                    }
+                    sel.append(opt);
+                }
+            }
+        });
+
+        // Open filter modal with data
+        function calunaty_filter_open_modal(data) {
+            $('#calunaty-filter-id').val(data.id || '');
+            $('#calunaty-filter-name').val(data.name || '');
+            $('#calunaty-filter-from').val(data.from || '');
+            $('#calunaty-filter-subject').val(data.subject || '');
+            $('#calunaty-filter-domain').val(data.domain || '');
+            $('#calunaty-filter-body').val(data.body || '');
+
+            // Reset actions
+            $('#calunaty-filter-act-move').prop('checked', !!data.action_move_to);
+            $('#calunaty-filter-move-folder').toggle(!!data.action_move_to);
+            $('#calunaty-filter-act-read').prop('checked', !!data.action_mark_read && data.action_mark_read !== '0');
+            $('#calunaty-filter-act-archive').prop('checked', !!data.action_archive && data.action_archive !== '0');
+            $('#calunaty-filter-act-trash').prop('checked', !!data.action_trash && data.action_trash !== '0');
+            $('#calunaty-filter-act-forward').prop('checked', !!data.action_forward_to);
+            $('#calunaty-filter-forward-to').val(data.action_forward_to || '').toggle(!!data.action_forward_to);
+
+            calunaty_filter_load_folders(data.action_move_to || '');
+            $('#calunaty-filter-overlay').fadeIn(200);
+        }
+
+        // Close modal
+        function calunaty_filter_close_modal() {
+            $('#calunaty-filter-overlay').fadeOut(200);
+        }
+
+        $(document).on('click', '#calunaty-filter-close, #calunaty-filter-cancel-btn', function() {
+            calunaty_filter_close_modal();
+        });
+
+        // Toggle action fields
+        $(document).on('change', '#calunaty-filter-act-move', function() {
+            $('#calunaty-filter-move-folder').toggle(this.checked);
+        });
+        $(document).on('change', '#calunaty-filter-act-forward', function() {
+            $('#calunaty-filter-forward-to').toggle(this.checked);
+        });
+
+        // Collect filter data from modal
+        function calunaty_filter_collect() {
+            return {
+                _filter_id: $('#calunaty-filter-id').val() || '',
+                _name: $('#calunaty-filter-name').val() || '',
+                _from_contains: $('#calunaty-filter-from').val() || '',
+                _subject_contains: $('#calunaty-filter-subject').val() || '',
+                _domain_contains: $('#calunaty-filter-domain').val() || '',
+                _body_contains: $('#calunaty-filter-body').val() || '',
+                _action_move_to: $('#calunaty-filter-act-move').is(':checked') ? ($('#calunaty-filter-move-folder').val() || '') : '',
+                _action_mark_read: $('#calunaty-filter-act-read').is(':checked') ? 1 : 0,
+                _action_archive: $('#calunaty-filter-act-archive').is(':checked') ? 1 : 0,
+                _action_trash: $('#calunaty-filter-act-trash').is(':checked') ? 1 : 0,
+                _action_forward_to: $('#calunaty-filter-act-forward').is(':checked') ? ($('#calunaty-filter-forward-to').val() || '') : ''
+            };
+        }
+
+        // Test filter
+        $(document).on('click', '#calunaty-filter-test-btn', function() {
+            var data = calunaty_filter_collect();
+            if (!data._from_contains && !data._subject_contains && !data._domain_contains && !data._body_contains) {
+                rcmail.display_message(rcmail.get_label('calunaty_plus.filter_no_criteria'), 'warning');
+                return;
+            }
+            var lock = rcmail.set_busy(true, 'loading');
+            rcmail.http_post('plugin.calunaty_filter_test', data, lock);
+        });
+
+        rcmail.addEventListener('plugin.calunaty_filter_test_result', function(data) {
+            var msg = rcmail.get_label('calunaty_plus.filter_test_result') || '$n e-mail(s) seriam afetados.';
+            msg = msg.replace('$n', data.count);
+            rcmail.display_message(msg, 'notice');
+        });
+
+        // Save filter
+        $(document).on('click', '#calunaty-filter-save-btn', function() {
+            var data = calunaty_filter_collect();
+            if (!data._from_contains && !data._subject_contains && !data._domain_contains && !data._body_contains) {
+                rcmail.display_message(rcmail.get_label('calunaty_plus.filter_no_criteria'), 'warning');
+                return;
+            }
+            var hasAction = data._action_move_to || data._action_mark_read || data._action_archive
+                || data._action_trash || data._action_forward_to;
+            if (!hasAction) {
+                rcmail.display_message(rcmail.get_label('calunaty_plus.filter_no_action'), 'warning');
+                return;
+            }
+            data._apply_now = 1;
+            var lock = rcmail.set_busy(true, 'loading');
+            rcmail.http_post('plugin.calunaty_filter_save', data, lock);
+        });
+
+        rcmail.addEventListener('plugin.calunaty_filter_saved', function(data) {
+            calunaty_filter_close_modal();
+            if (data.applied > 0) {
+                var msg = rcmail.get_label('calunaty_plus.filter_applied') || 'Filtro aplicado em $n e-mail(s).';
+                msg = msg.replace('$n', data.applied);
+                rcmail.display_message(msg, 'confirmation');
+            }
+            // Reload filter list if on settings page
+            if ($('#calunaty-filters-table').length) {
+                calunaty_filter_load_list();
+            }
+        });
+
+        // =====================================================================
+        // FILTERS - Settings page
+        // =====================================================================
+
+        if ($('#calunaty-filters-settings').length) {
+            calunaty_filter_load_list();
+        }
+
+        // New filter button in settings
+        $(document).on('click', '#calunaty-filter-new-btn', function() {
+            calunaty_filter_open_modal({});
+        });
+
+        function calunaty_filter_load_list() {
+            rcmail.http_post('plugin.calunaty_filter_list', {});
+        }
+
+        rcmail.addEventListener('plugin.calunaty_filter_list_result', function(data) {
+            var tbody = $('#calunaty-filters-table tbody');
+            tbody.empty();
+
+            if (!data.filters || data.filters.length === 0) {
+                tbody.append('<tr><td colspan="4" style="text-align:center;padding:20px;color:#888;">'
+                    + escapeHtml(rcmail.get_label('calunaty_plus.filter_settings_title'))
+                    + ' — ' + escapeHtml(rcmail.get_label('calunaty_plus.filter_new'))
+                    + '</td></tr>');
+                return;
+            }
+
+            for (var i = 0; i < data.filters.length; i++) {
+                var f = data.filters[i];
+                var statusClass = f.active === '1' || f.active === 1 ? 'filter-active' : 'filter-inactive';
+                var statusText = f.active === '1' || f.active === 1
+                    ? rcmail.get_label('calunaty_plus.filter_active')
+                    : rcmail.get_label('calunaty_plus.filter_inactive');
+
+                var row = $('<tr></tr>').addClass(statusClass).attr('data-filter-id', f.id);
+                row.append('<td>' + escapeHtml(f.name || f.from_contains || f.domain_contains || '—') + '</td>');
+                row.append('<td>' + escapeHtml(f.from_contains || '') + '</td>');
+                row.append('<td>' + escapeHtml(f.domain_contains || '') + '</td>');
+
+                var actions = $('<td class="filter-actions"></td>');
+                var toggleBtn = $('<button class="btn btn-xs btn-toggle" title="' + escapeHtml(statusText) + '"></button>')
+                    .text(statusText).attr('data-id', f.id);
+                var editBtn = $('<button class="btn btn-xs btn-edit"></button>')
+                    .text(rcmail.get_label('calunaty_plus.filter_edit') || 'Editar').attr('data-id', f.id);
+                var delBtn = $('<button class="btn btn-xs btn-delete"></button>')
+                    .text(rcmail.get_label('calunaty_plus.filter_delete') || 'Excluir').attr('data-id', f.id);
+                actions.append(toggleBtn, ' ', editBtn, ' ', delBtn);
+                row.append(actions);
+                tbody.append(row);
+            }
+        });
+
+        // Toggle filter
+        $(document).on('click', '.btn-toggle', function() {
+            var id = $(this).data('id');
+            rcmail.http_post('plugin.calunaty_filter_toggle', { _filter_id: id });
+        });
+
+        rcmail.addEventListener('plugin.calunaty_filter_toggled', function() {
+            calunaty_filter_load_list();
+        });
+
+        // Edit filter
+        $(document).on('click', '.btn-edit', function() {
+            var id = $(this).data('id');
+            rcmail.http_post('plugin.calunaty_filter_get', { _filter_id: id });
+        });
+
+        rcmail.addEventListener('plugin.calunaty_filter_get_result', function(data) {
+            if (!data.filter) return;
+            var f = data.filter;
+            calunaty_filter_open_modal({
+                id: f.id,
+                name: f.name,
+                from: f.from_contains,
+                subject: f.subject_contains,
+                domain: f.domain_contains,
+                body: f.body_contains,
+                action_move_to: f.action_move_to,
+                action_mark_read: f.action_mark_read,
+                action_archive: f.action_archive,
+                action_trash: f.action_trash,
+                action_forward_to: f.action_forward_to
+            });
+        });
+
+        // Delete filter
+        $(document).on('click', '.btn-delete', function() {
+            var id = $(this).data('id');
+            if (confirm(rcmail.get_label('calunaty_plus.filter_delete_confirm') || 'Excluir este filtro?')) {
+                rcmail.http_post('plugin.calunaty_filter_delete', { _filter_id: id });
+            }
+        });
+
+        rcmail.addEventListener('plugin.calunaty_filter_deleted', function() {
+            calunaty_filter_load_list();
+        });
+
+        // Close filter overlay on outside click
+        $(document).on('click', '#calunaty-filter-overlay', function(e) {
+            if (e.target === this) {
+                calunaty_filter_close_modal();
+            }
+        });
+
     }); // end rcmail.addEventListener('init')
 } // end if window.rcmail

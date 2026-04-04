@@ -3,9 +3,9 @@
 /**
  * Calunaty Plus - Roundcube Plugin
  *
- * Features: Snooze (adiar), Schedule Send (agendar envio), Undo Send (desfazer envio)
+ * Features: Snooze, Schedule Send, Undo Send, Archive, Email Filters
  *
- * @version 1.2.0
+ * @version 1.1.0
  * @license GNU GPLv3+
  * @requires Roundcube 1.6.x
  */
@@ -27,6 +27,23 @@ class calunaty_plus extends rcube_plugin
 
         $this->load_config();
         $this->add_texts('localization', true);
+
+        // --- SETTINGS: Filters tab ---
+        if ($this->rcmail->task === 'settings') {
+            if ($this->rcmail->config->get('calunaty_enable_filters', true)) {
+                $this->add_hook('settings_actions', [$this, 'settings_actions']);
+                $this->register_action('plugin.calunaty_filters', [$this, 'settings_filters_page']);
+                $this->register_action('plugin.calunaty_filter_save', [$this, 'action_filter_save']);
+                $this->register_action('plugin.calunaty_filter_delete', [$this, 'action_filter_delete']);
+                $this->register_action('plugin.calunaty_filter_toggle', [$this, 'action_filter_toggle']);
+                $this->register_action('plugin.calunaty_filter_get', [$this, 'action_filter_get']);
+                $this->register_action('plugin.calunaty_filter_list', [$this, 'action_filter_list']);
+                $this->register_action('plugin.calunaty_filter_folders', [$this, 'action_filter_folders']);
+
+                $this->include_stylesheet($this->local_skin_path() . '/calunaty_plus.css');
+                $this->include_script($this->local_skin_path() . '/calunaty_plus.js');
+            }
+        }
 
         if ($this->rcmail->task === 'mail') {
             // Include assets
@@ -84,9 +101,41 @@ class calunaty_plus extends rcube_plugin
                 }
 
                 $this->register_action('plugin.calunaty_archive', [$this, 'action_archive']);
+            }
 
-                // Ensure Arquivadas folder exists
-                $this->ensure_folder($this->rcmail->config->get('calunaty_archive_folder', 'Arquivadas'));
+            // --- FILTERS ---
+            if ($this->rcmail->config->get('calunaty_enable_filters', true)) {
+                if ($this->rcmail->action === 'show') {
+                    $this->add_button([
+                        'type'       => 'link',
+                        'label'      => 'calunaty_plus.create_filter',
+                        'command'    => 'plugin.calunaty_create_filter',
+                        'class'      => 'button calunaty-filter',
+                        'classact'   => 'button calunaty-filter',
+                        'title'      => 'calunaty_plus.create_filter',
+                        'domain'     => $this->ID,
+                        'innerclass' => 'inner',
+                    ], 'toolbar');
+
+                    $this->add_hook('render_page', [$this, 'render_filter_modal']);
+                }
+
+                $this->register_action('plugin.calunaty_filter_save', [$this, 'action_filter_save']);
+                $this->register_action('plugin.calunaty_filter_test', [$this, 'action_filter_test']);
+                $this->register_action('plugin.calunaty_filter_delete', [$this, 'action_filter_delete']);
+                $this->register_action('plugin.calunaty_filter_toggle', [$this, 'action_filter_toggle']);
+                $this->register_action('plugin.calunaty_filter_get', [$this, 'action_filter_get']);
+                $this->register_action('plugin.calunaty_filter_list', [$this, 'action_filter_list']);
+                $this->register_action('plugin.calunaty_filter_get_data', [$this, 'action_filter_get_data']);
+                $this->register_action('plugin.calunaty_filter_folders', [$this, 'action_filter_folders']);
+
+                // Apply filters on login (first page load)
+                if ($this->rcmail->action === '' && !empty($_SESSION['calunaty_filters_applied'])) {
+                    // Already applied this session
+                } elseif ($this->rcmail->action === '') {
+                    $this->apply_filters_on_login();
+                    $_SESSION['calunaty_filters_applied'] = true;
+                }
             }
 
             // --- UNDO SEND ---
@@ -471,10 +520,33 @@ class calunaty_plus extends rcube_plugin
         // Sanitize mailbox name
         $mbox = preg_replace('/[^\w\.\-\/]/', '', $mbox ?: 'INBOX');
 
-        $archive_folder = $this->rcmail->config->get('calunaty_archive_folder', 'Arquivadas');
-        $this->ensure_folder($archive_folder);
+        // Use Roundcube's archive_mbox if set, then our config, then fallback to 'Archive'
+        $archive_folder = $this->rcmail->config->get('calunaty_archive_folder', '')
+            ?: $this->rcmail->config->get('archive_mbox', '')
+            ?: 'Archive';
 
         $storage = $this->rcmail->get_storage();
+
+        // Try to create folder if it doesn't exist
+        if (!$storage->folder_exists($archive_folder)) {
+            $created = $storage->create_folder($archive_folder, true);
+            if ($created) {
+                $storage->subscribe($archive_folder);
+            } else {
+                // If creation failed, try with INBOX. prefix (some IMAP servers require it)
+                $prefixed = 'INBOX.' . $archive_folder;
+                if (!$storage->folder_exists($prefixed)) {
+                    $created = $storage->create_folder($prefixed, true);
+                    if ($created) {
+                        $storage->subscribe($prefixed);
+                        $archive_folder = $prefixed;
+                    }
+                } else {
+                    $archive_folder = $prefixed;
+                }
+            }
+        }
+
         $moved = $storage->move_message($uid, $archive_folder, $mbox);
 
         if ($moved) {
@@ -482,6 +554,7 @@ class calunaty_plus extends rcube_plugin
                 'uids' => $uid,
             ]);
         } else {
+            error_log("calunaty_plus: Archive move failed. uid=$uid, from=$mbox, to=$archive_folder");
             $this->rcmail->output->show_message('calunaty_plus.archive_error', 'error');
         }
 
@@ -611,6 +684,669 @@ class calunaty_plus extends rcube_plugin
 
         $this->rcmail->output->command('plugin.calunaty_undo_cancelled', $compose_data);
         $this->rcmail->output->send();
+    }
+
+    // =========================================================================
+    // FILTERS
+    // =========================================================================
+
+    /**
+     * Add "Filtros de E-mail" to Settings navigation.
+     */
+    public function settings_actions($args)
+    {
+        $args['actions'][] = [
+            'action' => 'plugin.calunaty_filters',
+            'class'  => 'filter',
+            'label'  => 'calunaty_plus.filter_settings_title',
+            'domain' => $this->ID,
+        ];
+        return $args;
+    }
+
+    /**
+     * Render the filters settings page.
+     */
+    public function settings_filters_page()
+    {
+        $this->rcmail->output->set_pagetitle($this->gettext('filter_settings_title'));
+        $this->rcmail->output->send('calunaty_plus.filters_settings');
+    }
+
+    /**
+     * Inject filter creation modal into message view page.
+     */
+    public function render_filter_modal($args)
+    {
+        if ($args['template'] !== 'message') {
+            return $args;
+        }
+
+        $html = '<div id="calunaty-filter-overlay" style="display:none;">
+            <div id="calunaty-filter-modal">
+                <div class="modal-header">
+                    <h3>' . rcube::Q($this->gettext('create_filter')) . '</h3>
+                    <button type="button" class="modal-close" id="calunaty-filter-close">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="calunaty-filter-id" value="" />
+                    <div class="form-group">
+                        <label>' . rcube::Q($this->gettext('filter_name')) . '</label>
+                        <input type="text" id="calunaty-filter-name" class="form-control" />
+                    </div>
+                    <div class="form-group">
+                        <label>' . rcube::Q($this->gettext('filter_from')) . '</label>
+                        <input type="text" id="calunaty-filter-from" class="form-control" />
+                    </div>
+                    <div class="form-group">
+                        <label>' . rcube::Q($this->gettext('filter_subject')) . '</label>
+                        <input type="text" id="calunaty-filter-subject" class="form-control" />
+                    </div>
+                    <div class="form-group">
+                        <label>' . rcube::Q($this->gettext('filter_domain')) . '</label>
+                        <input type="text" id="calunaty-filter-domain" class="form-control" />
+                    </div>
+                    <div class="form-group">
+                        <label>' . rcube::Q($this->gettext('filter_body')) . '</label>
+                        <input type="text" id="calunaty-filter-body" class="form-control" />
+                    </div>
+                    <hr />
+                    <div class="form-group">
+                        <label><input type="checkbox" id="calunaty-filter-act-move" /> '
+                            . rcube::Q($this->gettext('filter_action_move')) . '</label>
+                        <select id="calunaty-filter-move-folder" class="form-control" style="display:none;margin-top:4px;">
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label><input type="checkbox" id="calunaty-filter-act-read" /> '
+                            . rcube::Q($this->gettext('filter_action_read')) . '</label>
+                    </div>
+                    <div class="form-group">
+                        <label><input type="checkbox" id="calunaty-filter-act-archive" /> '
+                            . rcube::Q($this->gettext('filter_action_archive')) . '</label>
+                    </div>
+                    <div class="form-group">
+                        <label><input type="checkbox" id="calunaty-filter-act-trash" /> '
+                            . rcube::Q($this->gettext('filter_action_trash')) . '</label>
+                    </div>
+                    <div class="form-group">
+                        <label><input type="checkbox" id="calunaty-filter-act-forward" /> '
+                            . rcube::Q($this->gettext('filter_action_forward')) . '</label>
+                        <input type="email" id="calunaty-filter-forward-to" class="form-control"
+                               style="display:none;margin-top:4px;" placeholder="email@exemplo.com" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" id="calunaty-filter-cancel-btn">'
+                        . rcube::Q($this->gettext('filter_cancel')) . '</button>
+                    <button type="button" class="btn btn-info" id="calunaty-filter-test-btn">'
+                        . rcube::Q($this->gettext('filter_test')) . '</button>
+                    <button type="button" class="btn btn-primary" id="calunaty-filter-save-btn">'
+                        . rcube::Q($this->gettext('filter_save')) . '</button>
+                </div>
+            </div>
+        </div>';
+
+        $args['content'] = str_replace('</body>', $html . '</body>', $args['content']);
+        return $args;
+    }
+
+    /**
+     * Return IMAP folder list as JSON.
+     */
+    public function action_filter_folders()
+    {
+        $storage = $this->rcmail->get_storage();
+        $folders = $storage->list_folders_subscribed('', '*', null, null, true);
+        $this->rcmail->output->command('plugin.calunaty_filter_folders_result', [
+            'folders' => $folders ?: [],
+        ]);
+        $this->rcmail->output->send();
+    }
+
+    /**
+     * Get message data for pre-filling the filter modal.
+     */
+    public function action_filter_get_data()
+    {
+        $uid  = rcube_utils::get_input_value('_uid', rcube_utils::INPUT_POST);
+        $mbox = rcube_utils::get_input_value('_mbox', rcube_utils::INPUT_POST);
+
+        if (empty($uid) || !preg_match('/^\d+$/', $uid)) {
+            $this->rcmail->output->show_message('calunaty_plus.filter_error', 'error');
+            $this->rcmail->output->send();
+            return;
+        }
+
+        $mbox = preg_replace('/[^\w\.\-\/]/', '', $mbox ?: 'INBOX');
+        $storage = $this->rcmail->get_storage();
+        $headers = $storage->get_message_headers($uid, $mbox);
+
+        if (!$headers) {
+            $this->rcmail->output->show_message('calunaty_plus.filter_error', 'error');
+            $this->rcmail->output->send();
+            return;
+        }
+
+        $from = $headers->from ?? '';
+        // Extract email from "Name <email>" format
+        $from_email = $from;
+        if (preg_match('/<([^>]+)>/', $from, $m)) {
+            $from_email = $m[1];
+        }
+
+        // Extract domain
+        $domain = '';
+        if (preg_match('/@([^>\s]+)/', $from_email, $m)) {
+            $domain = '@' . $m[1];
+        }
+
+        $this->rcmail->output->command('plugin.calunaty_filter_data_result', [
+            'from'    => $from_email,
+            'subject' => $headers->subject ?? '',
+            'domain'  => $domain,
+        ]);
+        $this->rcmail->output->send();
+    }
+
+    /**
+     * Save a filter (create or update).
+     */
+    public function action_filter_save()
+    {
+        $id              = rcube_utils::get_input_value('_filter_id', rcube_utils::INPUT_POST);
+        $name            = rcube_utils::get_input_value('_name', rcube_utils::INPUT_POST);
+        $from_contains   = rcube_utils::get_input_value('_from_contains', rcube_utils::INPUT_POST);
+        $subject_contains = rcube_utils::get_input_value('_subject_contains', rcube_utils::INPUT_POST);
+        $domain_contains = rcube_utils::get_input_value('_domain_contains', rcube_utils::INPUT_POST);
+        $body_contains   = rcube_utils::get_input_value('_body_contains', rcube_utils::INPUT_POST);
+        $action_move_to  = rcube_utils::get_input_value('_action_move_to', rcube_utils::INPUT_POST);
+        $action_mark_read = rcube_utils::get_input_value('_action_mark_read', rcube_utils::INPUT_POST);
+        $action_archive  = rcube_utils::get_input_value('_action_archive', rcube_utils::INPUT_POST);
+        $action_trash    = rcube_utils::get_input_value('_action_trash', rcube_utils::INPUT_POST);
+        $action_forward_to = rcube_utils::get_input_value('_action_forward_to', rcube_utils::INPUT_POST);
+        $apply_now       = rcube_utils::get_input_value('_apply_now', rcube_utils::INPUT_POST);
+
+        // Validate: at least one criterion
+        if (empty($from_contains) && empty($subject_contains) && empty($domain_contains) && empty($body_contains)) {
+            $this->rcmail->output->show_message('calunaty_plus.filter_error', 'error');
+            $this->rcmail->output->send();
+            return;
+        }
+
+        // Validate: at least one action
+        $has_action = !empty($action_move_to) || !empty($action_mark_read) || !empty($action_archive)
+            || !empty($action_trash) || !empty($action_forward_to);
+        if (!$has_action) {
+            $this->rcmail->output->show_message('calunaty_plus.filter_error', 'error');
+            $this->rcmail->output->send();
+            return;
+        }
+
+        // Validate forward email if set
+        if (!empty($action_forward_to) && !rcube_utils::check_email($action_forward_to)) {
+            $this->rcmail->output->show_message('calunaty_plus.filter_save_error', 'error');
+            $this->rcmail->output->send();
+            return;
+        }
+
+        // Sanitize folder name
+        if (!empty($action_move_to)) {
+            $action_move_to = preg_replace('/[^\w\.\-\/]/', '', $action_move_to);
+        }
+
+        $user_id = $this->rcmail->user->ID;
+        $db = $this->rcmail->get_dbh();
+
+        if (!empty($id) && preg_match('/^\d+$/', $id)) {
+            // Update existing filter (verify ownership)
+            $db->query(
+                "UPDATE " . $db->table_name('calunaty_filters', true)
+                . " SET `name` = ?, `from_contains` = ?, `subject_contains` = ?, `domain_contains` = ?,"
+                . " `body_contains` = ?, `action_move_to` = ?, `action_mark_read` = ?, `action_archive` = ?,"
+                . " `action_trash` = ?, `action_forward_to` = ? WHERE `id` = ? AND `user_id` = ?",
+                $name ?: null,
+                $from_contains ?: null,
+                $subject_contains ?: null,
+                $domain_contains ?: null,
+                $body_contains ?: null,
+                $action_move_to ?: null,
+                $action_mark_read ? 1 : 0,
+                $action_archive ? 1 : 0,
+                $action_trash ? 1 : 0,
+                $action_forward_to ?: null,
+                $id,
+                $user_id
+            );
+            $msg = 'calunaty_plus.filter_updated';
+        } else {
+            // Insert new filter
+            $db->query(
+                "INSERT INTO " . $db->table_name('calunaty_filters', true)
+                . " (`user_id`, `name`, `from_contains`, `subject_contains`, `domain_contains`,"
+                . " `body_contains`, `action_move_to`, `action_mark_read`, `action_archive`,"
+                . " `action_trash`, `action_forward_to`, `created_at`, `active`)"
+                . " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), 1)",
+                $user_id,
+                $name ?: null,
+                $from_contains ?: null,
+                $subject_contains ?: null,
+                $domain_contains ?: null,
+                $body_contains ?: null,
+                $action_move_to ?: null,
+                $action_mark_read ? 1 : 0,
+                $action_archive ? 1 : 0,
+                $action_trash ? 1 : 0,
+                $action_forward_to ?: null
+            );
+            $id = $db->insert_id('calunaty_filters');
+            $msg = 'calunaty_plus.filter_saved';
+        }
+
+        if ($db->is_error()) {
+            $this->rcmail->output->show_message('calunaty_plus.filter_save_error', 'error');
+            $this->rcmail->output->send();
+            return;
+        }
+
+        // Apply filter now on existing INBOX messages
+        $applied = 0;
+        if ($apply_now && $id) {
+            $filter = [
+                'id' => $id,
+                'from_contains' => $from_contains,
+                'subject_contains' => $subject_contains,
+                'domain_contains' => $domain_contains,
+                'body_contains' => $body_contains,
+                'action_move_to' => $action_move_to,
+                'action_mark_read' => $action_mark_read ? 1 : 0,
+                'action_archive' => $action_archive ? 1 : 0,
+                'action_trash' => $action_trash ? 1 : 0,
+                'action_forward_to' => $action_forward_to,
+            ];
+            $applied = $this->apply_single_filter($filter, $this->rcmail->get_storage());
+        }
+
+        $this->rcmail->output->command('plugin.calunaty_filter_saved', [
+            'id' => $id,
+            'applied' => $applied,
+        ]);
+        $this->rcmail->output->show_message($msg, 'confirmation');
+        $this->rcmail->output->send();
+    }
+
+    /**
+     * Test a filter against existing INBOX messages (count only).
+     */
+    public function action_filter_test()
+    {
+        $from_contains    = rcube_utils::get_input_value('_from_contains', rcube_utils::INPUT_POST);
+        $subject_contains = rcube_utils::get_input_value('_subject_contains', rcube_utils::INPUT_POST);
+        $domain_contains  = rcube_utils::get_input_value('_domain_contains', rcube_utils::INPUT_POST);
+        $body_contains    = rcube_utils::get_input_value('_body_contains', rcube_utils::INPUT_POST);
+
+        if (empty($from_contains) && empty($subject_contains) && empty($domain_contains) && empty($body_contains)) {
+            $this->rcmail->output->show_message('calunaty_plus.filter_error', 'error');
+            $this->rcmail->output->send();
+            return;
+        }
+
+        $storage = $this->rcmail->get_storage();
+        $uids = $this->find_matching_messages([
+            'from_contains'    => $from_contains,
+            'subject_contains' => $subject_contains,
+            'domain_contains'  => $domain_contains,
+            'body_contains'    => $body_contains,
+        ], $storage, 'INBOX');
+
+        $count = count($uids);
+        $this->rcmail->output->command('plugin.calunaty_filter_test_result', [
+            'count' => $count,
+        ]);
+        $this->rcmail->output->send();
+    }
+
+    /**
+     * Delete a filter.
+     */
+    public function action_filter_delete()
+    {
+        $id = rcube_utils::get_input_value('_filter_id', rcube_utils::INPUT_POST);
+        if (empty($id) || !preg_match('/^\d+$/', $id)) {
+            $this->rcmail->output->show_message('calunaty_plus.filter_error', 'error');
+            $this->rcmail->output->send();
+            return;
+        }
+
+        $db = $this->rcmail->get_dbh();
+        $db->query(
+            "DELETE FROM " . $db->table_name('calunaty_filters', true) . " WHERE `id` = ? AND `user_id` = ?",
+            $id,
+            $this->rcmail->user->ID
+        );
+
+        $this->rcmail->output->command('plugin.calunaty_filter_deleted', ['id' => $id]);
+        $this->rcmail->output->show_message('calunaty_plus.filter_deleted', 'confirmation');
+        $this->rcmail->output->send();
+    }
+
+    /**
+     * Toggle filter active/inactive.
+     */
+    public function action_filter_toggle()
+    {
+        $id = rcube_utils::get_input_value('_filter_id', rcube_utils::INPUT_POST);
+        if (empty($id) || !preg_match('/^\d+$/', $id)) {
+            $this->rcmail->output->show_message('calunaty_plus.filter_error', 'error');
+            $this->rcmail->output->send();
+            return;
+        }
+
+        $db = $this->rcmail->get_dbh();
+        $db->query(
+            "UPDATE " . $db->table_name('calunaty_filters', true)
+            . " SET `active` = IF(`active` = 1, 0, 1) WHERE `id` = ? AND `user_id` = ?",
+            $id,
+            $this->rcmail->user->ID
+        );
+
+        $this->rcmail->output->command('plugin.calunaty_filter_toggled', ['id' => $id]);
+        $this->rcmail->output->show_message('calunaty_plus.filter_updated', 'confirmation');
+        $this->rcmail->output->send();
+    }
+
+    /**
+     * Get a single filter's data.
+     */
+    public function action_filter_get()
+    {
+        $id = rcube_utils::get_input_value('_filter_id', rcube_utils::INPUT_POST);
+        if (empty($id) || !preg_match('/^\d+$/', $id)) {
+            $this->rcmail->output->show_message('calunaty_plus.filter_error', 'error');
+            $this->rcmail->output->send();
+            return;
+        }
+
+        $db = $this->rcmail->get_dbh();
+        $result = $db->query(
+            "SELECT * FROM " . $db->table_name('calunaty_filters', true) . " WHERE `id` = ? AND `user_id` = ?",
+            $id,
+            $this->rcmail->user->ID
+        );
+
+        $filter = $db->fetch_assoc($result);
+        $this->rcmail->output->command('plugin.calunaty_filter_get_result', ['filter' => $filter ?: null]);
+        $this->rcmail->output->send();
+    }
+
+    /**
+     * List all filters for the current user.
+     */
+    public function action_filter_list()
+    {
+        $db = $this->rcmail->get_dbh();
+        $result = $db->query(
+            "SELECT * FROM " . $db->table_name('calunaty_filters', true)
+            . " WHERE `user_id` = ? ORDER BY `created_at` DESC",
+            $this->rcmail->user->ID
+        );
+
+        $filters = [];
+        while ($row = $db->fetch_assoc($result)) {
+            $filters[] = $row;
+        }
+
+        $this->rcmail->output->command('plugin.calunaty_filter_list_result', ['filters' => $filters]);
+        $this->rcmail->output->send();
+    }
+
+    /**
+     * Find messages in a folder matching filter criteria.
+     *
+     * @return array List of UIDs matching all criteria
+     */
+    private function find_matching_messages($filter, $storage, $folder = 'INBOX')
+    {
+        $storage->set_folder($folder);
+
+        // Build IMAP search query — all criteria are ANDed
+        $search_parts = [];
+
+        if (!empty($filter['from_contains'])) {
+            $safe = self::sanitize_imap_search($filter['from_contains']);
+            $search_parts[] = 'FROM "' . $safe . '"';
+        }
+
+        if (!empty($filter['subject_contains'])) {
+            $safe = self::sanitize_imap_search($filter['subject_contains']);
+            $search_parts[] = 'SUBJECT "' . $safe . '"';
+        }
+
+        if (!empty($filter['domain_contains'])) {
+            $domain = ltrim($filter['domain_contains'], '@');
+            $safe = self::sanitize_imap_search($domain);
+            $search_parts[] = 'FROM "@' . $safe . '"';
+        }
+
+        if (!empty($filter['body_contains'])) {
+            $safe = self::sanitize_imap_search($filter['body_contains']);
+            $search_parts[] = 'BODY "' . $safe . '"';
+        }
+
+        if (empty($search_parts)) {
+            return [];
+        }
+
+        $search_query = implode(' ', $search_parts);
+        $result = $storage->search_once($folder, $search_query);
+
+        if ($result && $result->count() > 0) {
+            return $result->get();
+        }
+
+        return [];
+    }
+
+    /**
+     * Apply a single filter to INBOX messages and execute its actions.
+     *
+     * @return int Number of messages affected
+     */
+    private function apply_single_filter($filter, $storage)
+    {
+        $uids = $this->find_matching_messages($filter, $storage, 'INBOX');
+        if (empty($uids)) {
+            return 0;
+        }
+
+        $uid_str = implode(',', $uids);
+
+        // Determine target folder (priority: move_to > archive > trash)
+        $target_folder = null;
+        if (!empty($filter['action_move_to'])) {
+            $target_folder = $filter['action_move_to'];
+        } elseif (!empty($filter['action_archive'])) {
+            $target_folder = $this->rcmail->config->get('calunaty_archive_folder', '')
+                ?: $this->rcmail->config->get('archive_mbox', '')
+                ?: 'Archive';
+        } elseif (!empty($filter['action_trash'])) {
+            $target_folder = $this->rcmail->config->get('trash_mbox', 'Trash');
+        }
+
+        // Mark as read
+        if (!empty($filter['action_mark_read'])) {
+            $storage->set_flag($uid_str, 'SEEN', 'INBOX');
+        }
+
+        // Forward
+        if (!empty($filter['action_forward_to'])) {
+            foreach ($uids as $uid) {
+                $this->forward_message($uid, 'INBOX', $filter['action_forward_to'], $storage);
+            }
+        }
+
+        // Move to target folder
+        if ($target_folder) {
+            $this->ensure_folder($target_folder);
+            $storage->move_message($uid_str, $target_folder, 'INBOX');
+        }
+
+        return count($uids);
+    }
+
+    /**
+     * Forward a single message to a recipient.
+     */
+    private function forward_message($uid, $folder, $to, $storage)
+    {
+        $storage->set_folder($folder);
+        $raw = $storage->get_raw_body($uid);
+        if (empty($raw)) {
+            return;
+        }
+
+        $headers = $storage->get_message_headers($uid, $folder);
+        $from = $this->rcmail->user->get_identity();
+        $from_email = $from['email'] ?? $this->rcmail->user->get_username();
+
+        $fwd_headers = "From: {$from_email}\r\n"
+            . "To: {$to}\r\n"
+            . "Subject: Fwd: " . ($headers->subject ?? '') . "\r\n"
+            . "MIME-Version: 1.0\r\n"
+            . "Content-Type: message/rfc822\r\n"
+            . "\r\n";
+
+        $smtp = $this->rcmail->get_smtp();
+        $smtp->send_mail($from_email, $to, $fwd_headers, $raw);
+    }
+
+    /**
+     * Apply all active filters on login.
+     */
+    private function apply_filters_on_login()
+    {
+        $db = $this->rcmail->get_dbh();
+        $result = $db->query(
+            "SELECT * FROM " . $db->table_name('calunaty_filters', true)
+            . " WHERE `user_id` = ? AND `active` = 1",
+            $this->rcmail->user->ID
+        );
+
+        $storage = $this->rcmail->get_storage();
+        $total = 0;
+
+        while ($filter = $db->fetch_assoc($result)) {
+            $total += $this->apply_single_filter($filter, $storage);
+        }
+
+        return $total;
+    }
+
+    /**
+     * Apply filters via cron for a specific user using provided storage.
+     *
+     * @param array $filters Array of filter rows from DB
+     * @param rcube_imap $storage IMAP storage connection
+     * @return int Total messages affected
+     */
+    public static function cron_apply_filters($filters, $storage, $rcmail)
+    {
+        $total = 0;
+
+        foreach ($filters as $filter) {
+            $uids = self::cron_find_matching($filter, $storage, 'INBOX');
+            if (empty($uids)) {
+                continue;
+            }
+
+            $uid_str = implode(',', $uids);
+            $target_folder = null;
+
+            if (!empty($filter['action_move_to'])) {
+                $target_folder = $filter['action_move_to'];
+            } elseif (!empty($filter['action_archive'])) {
+                $target_folder = $rcmail->config->get('calunaty_archive_folder', '')
+                    ?: $rcmail->config->get('archive_mbox', '')
+                    ?: 'Archive';
+            } elseif (!empty($filter['action_trash'])) {
+                $target_folder = $rcmail->config->get('trash_mbox', 'Trash');
+            }
+
+            if (!empty($filter['action_mark_read'])) {
+                $storage->set_flag($uid_str, 'SEEN', 'INBOX');
+            }
+
+            if (!empty($filter['action_forward_to'])) {
+                foreach ($uids as $uid) {
+                    $storage->set_folder('INBOX');
+                    $raw = $storage->get_raw_body($uid);
+                    if (!empty($raw)) {
+                        $headers = $storage->get_message_headers($uid, 'INBOX');
+                        $smtp = $rcmail->get_smtp();
+                        $fwd_headers = "From: {$filter['action_forward_to']}\r\n"
+                            . "To: {$filter['action_forward_to']}\r\n"
+                            . "Subject: Fwd: " . ($headers->subject ?? '') . "\r\n"
+                            . "MIME-Version: 1.0\r\n"
+                            . "Content-Type: message/rfc822\r\n"
+                            . "\r\n";
+                        $smtp->send_mail($filter['action_forward_to'], $filter['action_forward_to'], $fwd_headers, $raw);
+                    }
+                }
+            }
+
+            if ($target_folder) {
+                if (!$storage->folder_exists($target_folder)) {
+                    $storage->create_folder($target_folder, true);
+                    $storage->subscribe($target_folder);
+                }
+                $storage->move_message($uid_str, $target_folder, 'INBOX');
+            }
+
+            $total += count($uids);
+        }
+
+        return $total;
+    }
+
+    /**
+     * Static version of find_matching_messages for cron context.
+     */
+    private static function cron_find_matching($filter, $storage, $folder = 'INBOX')
+    {
+        $storage->set_folder($folder);
+        $search_parts = [];
+
+        if (!empty($filter['from_contains'])) {
+            $safe = self::sanitize_imap_search($filter['from_contains']);
+            $search_parts[] = 'FROM "' . $safe . '"';
+        }
+        if (!empty($filter['subject_contains'])) {
+            $safe = self::sanitize_imap_search($filter['subject_contains']);
+            $search_parts[] = 'SUBJECT "' . $safe . '"';
+        }
+        if (!empty($filter['domain_contains'])) {
+            $domain = ltrim($filter['domain_contains'], '@');
+            $safe = self::sanitize_imap_search($domain);
+            $search_parts[] = 'FROM "@' . $safe . '"';
+        }
+        if (!empty($filter['body_contains'])) {
+            $safe = self::sanitize_imap_search($filter['body_contains']);
+            $search_parts[] = 'BODY "' . $safe . '"';
+        }
+
+        if (empty($search_parts)) {
+            return [];
+        }
+
+        // Only match UNSEEN messages in cron to avoid re-processing
+        $search_query = 'UNSEEN ' . implode(' ', $search_parts);
+        $result = $storage->search_once($folder, $search_query);
+
+        if ($result && $result->count() > 0) {
+            return $result->get();
+        }
+
+        return [];
     }
 
     // =========================================================================
@@ -751,6 +1487,38 @@ class calunaty_plus extends rcube_plugin
 
                 $storage->close();
             }
+        }
+
+        // --- Process email filters ---
+        $result = $db->query(
+            "SELECT DISTINCT f.user_id, u.username FROM " . $db->table_name('calunaty_filters', true) . " f"
+            . " JOIN " . $db->table_name('users', true) . " u ON u.user_id = f.user_id"
+            . " WHERE f.`active` = 1"
+        );
+
+        while ($row = $db->fetch_assoc($result)) {
+            $storage = self::cron_get_user_storage($rcmail, $row['username']);
+            if (!$storage) {
+                continue;
+            }
+
+            // Get all active filters for this user
+            $fres = $db->query(
+                "SELECT * FROM " . $db->table_name('calunaty_filters', true)
+                . " WHERE `user_id` = ? AND `active` = 1",
+                $row['user_id']
+            );
+
+            $filters = [];
+            while ($f = $db->fetch_assoc($fres)) {
+                $filters[] = $f;
+            }
+
+            if (!empty($filters)) {
+                self::cron_apply_filters($filters, $storage, $rcmail);
+            }
+
+            $storage->close();
         }
     }
 

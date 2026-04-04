@@ -4,6 +4,19 @@ All notable changes to CalunatyMail Plus will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0] - 2026-04-04
+
+### Added
+
+- **Email Filters**: create filter from any email with one click via toolbar button
+- **Filter management page** in Settings → Filtros de E-mail
+- **Filter actions**: move to folder, mark as read, archive, move to trash, forward to email
+- **Test filter**: preview how many emails would be affected before saving
+- **Auto-apply on login**: all active filters are applied to INBOX on login
+- **Cron integration**: filters are applied every minute via existing cron job
+- **Filter CRUD**: create, edit, toggle active/inactive, delete filters
+- Database migration: `calunaty_filters` table (`SQL/mysql.filters.sql`)
+
 ## [1.0.0] - 2026-04-03
 
 ### Added

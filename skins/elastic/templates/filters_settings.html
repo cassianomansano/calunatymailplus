@@ -1,0 +1,79 @@
+<div id="calunaty-filters-settings" class="box formcontent">
+    <h2 class="boxtitle"><roundcube:label name="calunaty_plus.filter_settings_title" /></h2>
+    <div class="boxcontent">
+        <div id="calunaty-filters-toolbar" style="margin-bottom:12px;">
+            <button type="button" class="btn btn-primary" id="calunaty-filter-new-btn">
+                <roundcube:label name="calunaty_plus.filter_new" />
+            </button>
+        </div>
+        <div id="calunaty-filters-list">
+            <table class="records-table" id="calunaty-filters-table">
+                <thead>
+                    <tr>
+                        <th><roundcube:label name="calunaty_plus.filter_name" /></th>
+                        <th><roundcube:label name="calunaty_plus.filter_from" /></th>
+                        <th><roundcube:label name="calunaty_plus.filter_domain" /></th>
+                        <th style="width:80px;"></th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Filter edit modal (reused in settings) -->
+<div id="calunaty-filter-overlay" style="display:none;">
+    <div id="calunaty-filter-modal">
+        <div class="modal-header">
+            <h3><roundcube:label name="calunaty_plus.create_filter" /></h3>
+            <button type="button" class="modal-close" id="calunaty-filter-close">&times;</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="calunaty-filter-id" value="" />
+            <div class="form-group">
+                <label><roundcube:label name="calunaty_plus.filter_name" /></label>
+                <input type="text" id="calunaty-filter-name" class="form-control" />
+            </div>
+            <div class="form-group">
+                <label><roundcube:label name="calunaty_plus.filter_from" /></label>
+                <input type="text" id="calunaty-filter-from" class="form-control" />
+            </div>
+            <div class="form-group">
+                <label><roundcube:label name="calunaty_plus.filter_subject" /></label>
+                <input type="text" id="calunaty-filter-subject" class="form-control" />
+            </div>
+            <div class="form-group">
+                <label><roundcube:label name="calunaty_plus.filter_domain" /></label>
+                <input type="text" id="calunaty-filter-domain" class="form-control" />
+            </div>
+            <div class="form-group">
+                <label><roundcube:label name="calunaty_plus.filter_body" /></label>
+                <input type="text" id="calunaty-filter-body" class="form-control" />
+            </div>
+            <hr />
+            <div class="form-group">
+                <label><input type="checkbox" id="calunaty-filter-act-move" /> <roundcube:label name="calunaty_plus.filter_action_move" /></label>
+                <select id="calunaty-filter-move-folder" class="form-control" style="display:none;margin-top:4px;"></select>
+            </div>
+            <div class="form-group">
+                <label><input type="checkbox" id="calunaty-filter-act-read" /> <roundcube:label name="calunaty_plus.filter_action_read" /></label>
+            </div>
+            <div class="form-group">
+                <label><input type="checkbox" id="calunaty-filter-act-archive" /> <roundcube:label name="calunaty_plus.filter_action_archive" /></label>
+            </div>
+            <div class="form-group">
+                <label><input type="checkbox" id="calunaty-filter-act-trash" /> <roundcube:label name="calunaty_plus.filter_action_trash" /></label>
+            </div>
+            <div class="form-group">
+                <label><input type="checkbox" id="calunaty-filter-act-forward" /> <roundcube:label name="calunaty_plus.filter_action_forward" /></label>
+                <input type="email" id="calunaty-filter-forward-to" class="form-control" style="display:none;margin-top:4px;" placeholder="email@exemplo.com" />
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="calunaty-filter-cancel-btn"><roundcube:label name="calunaty_plus.filter_cancel" /></button>
+            <button type="button" class="btn btn-info" id="calunaty-filter-test-btn"><roundcube:label name="calunaty_plus.filter_test" /></button>
+            <button type="button" class="btn btn-primary" id="calunaty-filter-save-btn"><roundcube:label name="calunaty_plus.filter_save" /></button>
+        </div>
+    </div>
+</div>
