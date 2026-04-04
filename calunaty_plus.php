@@ -37,6 +37,7 @@ class calunaty_plus extends rcube_plugin
                 $this->add_hook('settings_actions', [$this, 'settings_actions']);
                 $this->register_action('plugin.calunaty_filters', [$this, 'settings_filters_page']);
                 $this->register_action('plugin.calunaty_filter_save', [$this, 'action_filter_save']);
+                $this->register_action('plugin.calunaty_filter_test', [$this, 'action_filter_test']);
                 $this->register_action('plugin.calunaty_filter_delete', [$this, 'action_filter_delete']);
                 $this->register_action('plugin.calunaty_filter_toggle', [$this, 'action_filter_toggle']);
                 $this->register_action('plugin.calunaty_filter_get', [$this, 'action_filter_get']);
@@ -52,6 +53,11 @@ class calunaty_plus extends rcube_plugin
             // Include assets
             $this->include_stylesheet($this->local_skin_path() . '/calunaty_plus.css');
             $this->include_script($this->local_skin_path() . '/calunaty_plus.js');
+
+            // Expose feature flags to JS for inline row buttons
+            $this->rcmail->output->set_env('calunaty_enable_archive', $this->rcmail->config->get('calunaty_enable_archive', true));
+            $this->rcmail->output->set_env('calunaty_enable_snooze', $this->rcmail->config->get('calunaty_enable_snooze', true));
+            $this->rcmail->output->set_env('calunaty_enable_filters', $this->rcmail->config->get('calunaty_enable_filters', true));
 
             // --- SNOOZE ---
             if ($this->rcmail->config->get('calunaty_enable_snooze', true)) {
@@ -108,12 +114,12 @@ class calunaty_plus extends rcube_plugin
 
             // --- FILTERS ---
             if ($this->rcmail->config->get('calunaty_enable_filters', true)) {
-                if ($this->rcmail->action === 'show') {
+                if ($this->rcmail->action === '' || $this->rcmail->action === 'show') {
                     $this->add_button([
                         'type'       => 'link',
                         'label'      => 'calunaty_plus.create_filter',
                         'command'    => 'plugin.calunaty_create_filter',
-                        'class'      => 'button calunaty-filter',
+                        'class'      => 'button calunaty-filter disabled',
                         'classact'   => 'button calunaty-filter',
                         'title'      => 'calunaty_plus.create_filter',
                         'domain'     => $this->ID,
@@ -168,6 +174,42 @@ class calunaty_plus extends rcube_plugin
             $storage->create_folder($folder, true);
             $storage->subscribe($folder);
         }
+    }
+
+    /**
+     * Resolve the archive folder name, checking existence with INBOX. prefix.
+     */
+    private function resolve_archive_folder($storage = null)
+    {
+        $storage = $storage ?: $this->rcmail->get_storage();
+
+        $folder = $this->rcmail->config->get('calunaty_archive_folder', '')
+            ?: $this->rcmail->config->get('archive_mbox', '')
+            ?: 'Arquivadas';
+
+        // Check if folder exists as-is
+        if ($storage->folder_exists($folder)) {
+            return $folder;
+        }
+
+        // Check with INBOX. prefix
+        $prefixed = 'INBOX.' . $folder;
+        if ($storage->folder_exists($prefixed)) {
+            return $prefixed;
+        }
+
+        // Create folder (try without prefix first, then with)
+        if ($storage->create_folder($folder, true)) {
+            $storage->subscribe($folder);
+            return $folder;
+        }
+
+        if ($storage->create_folder($prefixed, true)) {
+            $storage->subscribe($prefixed);
+            return $prefixed;
+        }
+
+        return $folder;
     }
 
     /**
@@ -523,32 +565,8 @@ class calunaty_plus extends rcube_plugin
         // Sanitize mailbox name
         $mbox = preg_replace('/[^\w\.\-\/]/', '', $mbox ?: 'INBOX');
 
-        // Use Roundcube's archive_mbox if set, then our config, then fallback to 'Archive'
-        $archive_folder = $this->rcmail->config->get('calunaty_archive_folder', '')
-            ?: $this->rcmail->config->get('archive_mbox', '')
-            ?: 'Archive';
-
         $storage = $this->rcmail->get_storage();
-
-        // Try to create folder if it doesn't exist
-        if (!$storage->folder_exists($archive_folder)) {
-            $created = $storage->create_folder($archive_folder, true);
-            if ($created) {
-                $storage->subscribe($archive_folder);
-            } else {
-                // If creation failed, try with INBOX. prefix (some IMAP servers require it)
-                $prefixed = 'INBOX.' . $archive_folder;
-                if (!$storage->folder_exists($prefixed)) {
-                    $created = $storage->create_folder($prefixed, true);
-                    if ($created) {
-                        $storage->subscribe($prefixed);
-                        $archive_folder = $prefixed;
-                    }
-                } else {
-                    $archive_folder = $prefixed;
-                }
-            }
-        }
+        $archive_folder = $this->resolve_archive_folder($storage);
 
         $moved = $storage->move_message($uid, $archive_folder, $mbox);
 
@@ -721,7 +739,7 @@ class calunaty_plus extends rcube_plugin
      */
     public function render_filter_modal($args)
     {
-        if ($args['template'] !== 'message') {
+        if ($args['template'] !== 'message' && $args['template'] !== 'mail') {
             return $args;
         }
 
@@ -815,17 +833,23 @@ class calunaty_plus extends rcube_plugin
         $uid  = rcube_utils::get_input_value('_uid', rcube_utils::INPUT_POST);
         $mbox = rcube_utils::get_input_value('_mbox', rcube_utils::INPUT_POST);
 
-        if (empty($uid) || !preg_match('/^\d+$/', $uid)) {
+        if (empty($uid) || !preg_match('/^\d+$/', (string) $uid)) {
+            rcube::write_log('errors', "Calunaty filter: invalid UID '{$uid}'");
             $this->rcmail->output->show_message('calunaty_plus.filter_error', 'error');
             $this->rcmail->output->send();
             return;
         }
 
+        $uid  = (int) $uid;
         $mbox = preg_replace('/[^\w\.\-\/]/', '', $mbox ?: 'INBOX');
+
         $storage = $this->rcmail->get_storage();
+
+        // Try fetching headers with explicit folder parameter first
         $headers = $storage->get_message_headers($uid, $mbox);
 
         if (!$headers) {
+            rcube::write_log('errors', "Calunaty filter: headers not found for UID {$uid} in '{$mbox}'");
             $this->rcmail->output->show_message('calunaty_plus.filter_error', 'error');
             $this->rcmail->output->send();
             return;
@@ -872,7 +896,7 @@ class calunaty_plus extends rcube_plugin
 
         // Validate: at least one criterion
         if (empty($from_contains) && empty($subject_contains) && empty($domain_contains) && empty($body_contains)) {
-            $this->rcmail->output->show_message('calunaty_plus.filter_error', 'error');
+            $this->rcmail->output->show_message('calunaty_plus.filter_no_criteria', 'warning');
             $this->rcmail->output->send();
             return;
         }
@@ -881,7 +905,7 @@ class calunaty_plus extends rcube_plugin
         $has_action = !empty($action_move_to) || !empty($action_mark_read) || !empty($action_archive)
             || !empty($action_trash) || !empty($action_forward_to);
         if (!$has_action) {
-            $this->rcmail->output->show_message('calunaty_plus.filter_error', 'error');
+            $this->rcmail->output->show_message('calunaty_plus.filter_no_action', 'warning');
             $this->rcmail->output->send();
             return;
         }
@@ -967,19 +991,23 @@ class calunaty_plus extends rcube_plugin
         // Apply filter now on existing INBOX messages
         $applied = 0;
         if ($apply_now && $id) {
-            $filter = [
-                'id' => $id,
-                'from_contains' => $from_contains,
-                'subject_contains' => $subject_contains,
-                'domain_contains' => $domain_contains,
-                'body_contains' => $body_contains,
-                'action_move_to' => $action_move_to,
-                'action_mark_read' => $action_mark_read ? 1 : 0,
-                'action_archive' => $action_archive ? 1 : 0,
-                'action_trash' => $action_trash ? 1 : 0,
-                'action_forward_to' => $action_forward_to,
-            ];
-            $applied = $this->apply_single_filter($filter, $this->rcmail->get_storage());
+            try {
+                $filter = [
+                    'id' => $id,
+                    'from_contains' => $from_contains,
+                    'subject_contains' => $subject_contains,
+                    'domain_contains' => $domain_contains,
+                    'body_contains' => $body_contains,
+                    'action_move_to' => $action_move_to,
+                    'action_mark_read' => $action_mark_read ? 1 : 0,
+                    'action_archive' => $action_archive ? 1 : 0,
+                    'action_trash' => $action_trash ? 1 : 0,
+                    'action_forward_to' => $action_forward_to,
+                ];
+                $applied = $this->apply_single_filter($filter, $this->rcmail->get_storage());
+            } catch (\Exception $e) {
+                rcube::write_log('errors', 'Calunaty filter apply error: ' . $e->getMessage());
+            }
         }
 
         $this->rcmail->output->command('plugin.calunaty_filter_saved', [
@@ -1181,9 +1209,7 @@ class calunaty_plus extends rcube_plugin
         if (!empty($filter['action_move_to'])) {
             $target_folder = $filter['action_move_to'];
         } elseif (!empty($filter['action_archive'])) {
-            $target_folder = $this->rcmail->config->get('calunaty_archive_folder', '')
-                ?: $this->rcmail->config->get('archive_mbox', '')
-                ?: 'Archive';
+            $target_folder = $this->resolve_archive_folder($storage);
         } elseif (!empty($filter['action_trash'])) {
             $target_folder = $this->rcmail->config->get('trash_mbox', 'Trash');
         }
@@ -1283,9 +1309,7 @@ class calunaty_plus extends rcube_plugin
             if (!empty($filter['action_move_to'])) {
                 $target_folder = $filter['action_move_to'];
             } elseif (!empty($filter['action_archive'])) {
-                $target_folder = $rcmail->config->get('calunaty_archive_folder', '')
-                    ?: $rcmail->config->get('archive_mbox', '')
-                    ?: 'Archive';
+                $target_folder = $this->resolve_archive_folder($storage);
             } elseif (!empty($filter['action_trash'])) {
                 $target_folder = $rcmail->config->get('trash_mbox', 'Trash');
             }

@@ -470,6 +470,11 @@ if (window.rcmail) {
                     for (var i = 0; i < uidList.length; i++) {
                         rcmail.message_list.remove_row(uidList[i]);
                     }
+                    // Auto-select the first message so user can keep archiving
+                    var first = rcmail.message_list.get_first_row();
+                    if (first) {
+                        rcmail.message_list.select(first);
+                    }
                 }
             }
 
@@ -503,9 +508,12 @@ if (window.rcmail) {
 
         // --- Create Filter button in message toolbar ---
         rcmail.register_command('plugin.calunaty_create_filter', function() {
-            // Fetch message data to pre-fill the modal
+            // Get UID: from message view or from selected message in list
+            var uid = rcmail.env.uid || (rcmail.message_list ? rcmail.message_list.get_single_selection() : null);
+            if (!uid) return;
+
             rcmail.http_post('plugin.calunaty_filter_get_data', {
-                _uid: rcmail.env.uid,
+                _uid: uid,
                 _mbox: rcmail.env.mailbox
             });
         }, false);
@@ -513,6 +521,14 @@ if (window.rcmail) {
         // Enable filter button in message view
         if (rcmail.env.uid) {
             rcmail.enable_command('plugin.calunaty_create_filter', true);
+        }
+
+        // Enable/disable filter button based on message list selection
+        if (rcmail.message_list) {
+            rcmail.message_list.addEventListener('select', function(list) {
+                var selected = list.get_single_selection();
+                rcmail.enable_command('plugin.calunaty_create_filter', !!selected);
+            });
         }
 
         // Receive message data and open modal
@@ -645,6 +661,10 @@ if (window.rcmail) {
                 var msg = rcmail.get_label('calunaty_plus.filter_applied') || 'Filtro aplicado em $n e-mail(s).';
                 msg = msg.replace('$n', data.applied);
                 rcmail.display_message(msg, 'confirmation');
+                // Refresh message list to reflect moved/deleted messages
+                if (rcmail.message_list) {
+                    rcmail.command('list');
+                }
             }
             // Reload filter list if on settings page
             if ($('#calunaty-filters-table').length) {
@@ -758,6 +778,79 @@ if (window.rcmail) {
                 calunaty_filter_close_modal();
             }
         });
+
+        // =====================================================================
+        // INLINE ACTION BUTTONS ON MESSAGE LIST ROWS
+        // =====================================================================
+
+        if (rcmail.message_list && rcmail.env.action === '') {
+            // Build the action buttons HTML once
+            var rowActionsHtml = '<span class="calunaty-row-actions">';
+            if (rcmail.env.calunaty_enable_archive !== false) {
+                rowActionsHtml += '<button type="button" class="calunaty-row-btn btn-archive" title="'
+                    + escapeHtml(rcmail.get_label('calunaty_plus.archive') || 'Arquivar') + '"></button>';
+            }
+            if (rcmail.env.calunaty_enable_snooze !== false) {
+                rowActionsHtml += '<button type="button" class="calunaty-row-btn btn-snooze" title="'
+                    + escapeHtml(rcmail.get_label('calunaty_plus.snooze') || 'Adiar') + '"></button>';
+            }
+            if (rcmail.env.calunaty_enable_filters !== false) {
+                rowActionsHtml += '<button type="button" class="calunaty-row-btn btn-filter" title="'
+                    + escapeHtml(rcmail.get_label('calunaty_plus.create_filter') || 'Criar filtro') + '"></button>';
+            }
+            rowActionsHtml += '<button type="button" class="calunaty-row-btn btn-trash" title="'
+                + escapeHtml(rcmail.get_label('delete') || 'Excluir') + '"></button>';
+            rowActionsHtml += '</span>';
+
+            // Inject buttons into each message row
+            rcmail.addEventListener('insertrow', function(evt) {
+                var row = evt.row;
+                if (!row || !row.obj) return;
+                var $subj = $(row.obj).find('td.subject');
+                if ($subj.length && !$subj.find('.calunaty-row-actions').length) {
+                    $subj.append(rowActionsHtml);
+                }
+            });
+
+            // Also inject into existing rows already rendered
+            $('#messagelist tbody tr').each(function() {
+                var $subj = $(this).find('td.subject');
+                if ($subj.length && !$subj.find('.calunaty-row-actions').length) {
+                    $subj.append(rowActionsHtml);
+                }
+            });
+
+            // Handle inline button clicks
+            $(document).on('click', '.calunaty-row-btn', function(e) {
+                e.stopPropagation();
+                e.preventDefault();
+
+                var $row = $(this).closest('tr');
+                var uid = $row.attr('id') ? $row.attr('id').replace('rcmrow', '') : '';
+                if (!uid) return;
+
+                // Select this row so commands work with it
+                rcmail.message_list.select(uid);
+
+                if ($(this).hasClass('btn-archive')) {
+                    rcmail.command('plugin.calunaty_archive');
+                } else if ($(this).hasClass('btn-snooze')) {
+                    // Open snooze menu positioned near this button
+                    var menu = $('#calunaty-snooze-menu');
+                    var btnOffset = $(this).offset();
+                    menu.css({
+                        top: btnOffset.top + $(this).outerHeight() + 2,
+                        left: btnOffset.left - menu.outerWidth() + $(this).outerWidth()
+                    }).toggle();
+                    $('#calunaty-snooze-custom').hide();
+                    $('#calunaty-snooze-menu .menu').show();
+                } else if ($(this).hasClass('btn-filter')) {
+                    rcmail.command('plugin.calunaty_create_filter');
+                } else if ($(this).hasClass('btn-trash')) {
+                    rcmail.command('delete');
+                }
+            });
+        }
 
     }); // end rcmail.addEventListener('init')
 } // end if window.rcmail

@@ -3,7 +3,7 @@
 /* ===== Snooze button ===== */
 .toolbar a.calunaty-snooze::before {
     content: "\f017"; /* FontAwesome clock icon */
-    font-family: "Font Awesome 5 Free", "FontAwesome";
+    font-family: 'Icons';
     font-weight: 900;
     font-size: 1.2em;
 }
@@ -134,7 +134,7 @@
 
 .calunaty-schedule-btn .inner::before {
     content: "\f073"; /* calendar icon */
-    font-family: "Font Awesome 5 Free", "FontAwesome";
+    font-family: 'Icons';
     font-weight: 900;
     margin-right: 4px;
 }
@@ -142,7 +142,7 @@
 /* ===== Archive button ===== */
 .toolbar a.calunaty-archive::before {
     content: "\f187"; /* FontAwesome archive icon */
-    font-family: "Font Awesome 5 Free", "FontAwesome";
+    font-family: 'Icons';
     font-weight: 900;
     font-size: 1.2em;
 }
@@ -215,7 +215,7 @@
 /* ===== Filter button ===== */
 .toolbar a.calunaty-filter::before {
     content: "\f0b0"; /* FontAwesome filter icon */
-    font-family: "Font Awesome 5 Free", "FontAwesome";
+    font-family: 'Icons';
     font-weight: 900;
     font-size: 1.2em;
 }
@@ -441,8 +441,77 @@
 /* Settings navigation icon for filters */
 .listbox .listing .filter::before {
     content: "\f0b0";
-    font-family: "Font Awesome 5 Free", "FontAwesome";
+    font-family: 'Icons';
     font-weight: 900;
+}
+
+/* ===== Inline action buttons on message list rows ===== */
+.messagelist tr .calunaty-row-actions {
+    display: none;
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    align-items: center;
+    gap: 2px;
+    padding: 0 4px;
+    background: inherit;
+    z-index: 5;
+}
+
+.messagelist tr:hover .calunaty-row-actions,
+.messagelist tr.selected .calunaty-row-actions {
+    display: flex;
+}
+
+.messagelist tr .calunaty-row-actions .calunaty-row-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    min-height: 36px;
+    width: 36px;
+    height: 36px;
+    border: none;
+    background: transparent;
+    color: #6c757d;
+    font-size: 15px;
+    cursor: pointer;
+    border-radius: 50%;
+    padding: 0;
+    margin: 0;
+    font-family: 'Icons';
+    font-weight: 900;
+    line-height: 1;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+}
+
+.messagelist tr .calunaty-row-actions .calunaty-row-btn:hover {
+    background: rgba(0, 0, 0, 0.1);
+    color: #333;
+}
+
+.messagelist tr .calunaty-row-actions .calunaty-row-btn:active {
+    background: rgba(0, 0, 0, 0.18);
+    transform: scale(0.92);
+}
+
+.messagelist tr .calunaty-row-actions .calunaty-row-btn.btn-archive::before { content: "\f187"; }
+.messagelist tr .calunaty-row-actions .calunaty-row-btn.btn-snooze::before { content: "\f017"; }
+.messagelist tr .calunaty-row-actions .calunaty-row-btn.btn-filter::before { content: "\f0b0"; }
+.messagelist tr .calunaty-row-actions .calunaty-row-btn.btn-trash::before { content: "\f2ed"; }
+
+/* Hide the date on hover to make room for action buttons */
+.messagelist tr:hover td.subject span.date,
+.messagelist tr:hover td.subject span.fromto {
+    opacity: 0;
+}
+
+/* Ensure the subject cell has relative positioning for absolute children */
+.messagelist tr td.subject {
+    position: relative;
+    overflow: visible;
 }
 
 /* Dark mode — menus already dark, just ensure consistency */

@@ -89,3 +89,5 @@ $messages['invalid_date'] = 'Data inválida. Escolha uma data no futuro.';
 $messages['archive_error'] = 'Erro ao arquivar o e-mail.';
 $messages['filter_error'] = 'Erro ao processar o filtro.';
 $messages['filter_save_error'] = 'Erro ao salvar o filtro.';
+$messages['filter_no_criteria'] = 'Defina pelo menos um critério para o filtro.';
+$messages['filter_no_action'] = 'Selecione pelo menos uma ação para o filtro.';
