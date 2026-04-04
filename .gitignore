@@ -1,4 +1,8 @@
 .claude/
+config.inc.php
+vendor/
+*.log
+*.cache
 *.swp
 *.swo
 *~

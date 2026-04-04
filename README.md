@@ -253,6 +253,14 @@ Found a bug or have a suggestion? [Open an issue](https://github.com/calunaty/ca
 
 ## Roadmap
 
+### v1.1 (coming soon)
+
+- [ ] Client-side email filters (move, mark as read, forward based on rules)
+- [ ] Filter rules UI in Settings
+- [ ] Rules run on login + every minute via cron
+
+### Future
+
 - [ ] CardDAV contacts integration
 - [ ] Email labels / tags
 - [ ] Read receipts
