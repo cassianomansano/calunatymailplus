@@ -18,6 +18,9 @@ class calunaty_plus extends rcube_plugin
     // Max undo entries per session to prevent session bloat
     private const MAX_UNDO_ENTRIES = 5;
 
+    // Max filters per user to prevent cron performance abuse
+    private const MAX_FILTERS_PER_USER = 50;
+
     /**
      * Plugin initialization.
      */
@@ -920,6 +923,18 @@ class calunaty_plus extends rcube_plugin
             );
             $msg = 'calunaty_plus.filter_updated';
         } else {
+            // Check max filters limit before inserting
+            $count_result = $db->query(
+                "SELECT COUNT(*) AS cnt FROM " . $db->table_name('calunaty_filters', true) . " WHERE `user_id` = ?",
+                $user_id
+            );
+            $count_row = $db->fetch_assoc($count_result);
+            if ($count_row && (int)$count_row['cnt'] >= self::MAX_FILTERS_PER_USER) {
+                $this->rcmail->output->show_message('calunaty_plus.filter_save_error', 'error');
+                $this->rcmail->output->send();
+                return;
+            }
+
             // Insert new filter
             $db->query(
                 "INSERT INTO " . $db->table_name('calunaty_filters', true)
@@ -1209,9 +1224,12 @@ class calunaty_plus extends rcube_plugin
         $from = $this->rcmail->user->get_identity();
         $from_email = $from['email'] ?? $this->rcmail->user->get_username();
 
+        // Sanitize subject to prevent CRLF header injection
+        $safe_subject = str_replace(["\r", "\n", "\0"], '', $headers->subject ?? '');
+
         $fwd_headers = "From: {$from_email}\r\n"
             . "To: {$to}\r\n"
-            . "Subject: Fwd: " . ($headers->subject ?? '') . "\r\n"
+            . "Subject: Fwd: " . $safe_subject . "\r\n"
             . "MIME-Version: 1.0\r\n"
             . "Content-Type: message/rfc822\r\n"
             . "\r\n";
@@ -1249,7 +1267,7 @@ class calunaty_plus extends rcube_plugin
      * @param rcube_imap $storage IMAP storage connection
      * @return int Total messages affected
      */
-    public static function cron_apply_filters($filters, $storage, $rcmail)
+    public static function cron_apply_filters($filters, $storage, $rcmail, $username = '')
     {
         $total = 0;
 
@@ -1277,19 +1295,25 @@ class calunaty_plus extends rcube_plugin
             }
 
             if (!empty($filter['action_forward_to'])) {
+                // Use filter owner's email as From, not the forward target
+                $from_email = $username ?: $filter['action_forward_to'];
+
                 foreach ($uids as $uid) {
                     $storage->set_folder('INBOX');
                     $raw = $storage->get_raw_body($uid);
                     if (!empty($raw)) {
                         $headers = $storage->get_message_headers($uid, 'INBOX');
+                        // Sanitize subject to prevent CRLF header injection
+                        $safe_subject = str_replace(["\r", "\n", "\0"], '', $headers->subject ?? '');
+
                         $smtp = $rcmail->get_smtp();
-                        $fwd_headers = "From: {$filter['action_forward_to']}\r\n"
+                        $fwd_headers = "From: {$from_email}\r\n"
                             . "To: {$filter['action_forward_to']}\r\n"
-                            . "Subject: Fwd: " . ($headers->subject ?? '') . "\r\n"
+                            . "Subject: Fwd: " . $safe_subject . "\r\n"
                             . "MIME-Version: 1.0\r\n"
                             . "Content-Type: message/rfc822\r\n"
                             . "\r\n";
-                        $smtp->send_mail($filter['action_forward_to'], $filter['action_forward_to'], $fwd_headers, $raw);
+                        $smtp->send_mail($from_email, $filter['action_forward_to'], $fwd_headers, $raw);
                     }
                 }
             }
@@ -1515,7 +1539,7 @@ class calunaty_plus extends rcube_plugin
             }
 
             if (!empty($filters)) {
-                self::cron_apply_filters($filters, $storage, $rcmail);
+                self::cron_apply_filters($filters, $storage, $rcmail, $row['username']);
             }
 
             $storage->close();
