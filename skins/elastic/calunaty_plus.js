@@ -172,7 +172,7 @@ if (window.rcmail) {
             }, 300);
         }
 
-        // Toggle schedule menu
+        // Toggle schedule menu — opens BELOW the button
         $(document).on('click', '#calunaty-schedule-btn', function(e) {
             e.stopPropagation();
             var menu = $('#calunaty-schedule-menu');
@@ -180,9 +180,11 @@ if (window.rcmail) {
                 menu.hide();
             } else {
                 menu.css({
-                    bottom: '100%',
+                    top: '100%',
                     left: 0,
-                    marginBottom: '4px'
+                    bottom: 'auto',
+                    marginTop: '4px',
+                    marginBottom: '0'
                 }).show();
                 $('#calunaty-schedule-custom').hide();
                 $('#calunaty-schedule-menu .menu').show();
@@ -220,7 +222,7 @@ if (window.rcmail) {
             $('#calunaty-schedule-menu').hide();
         });
 
-        // Schedule done callback - show notification with date/time
+        // Schedule done callback - show notification and close compose
         rcmail.addEventListener('plugin.calunaty_schedule_done', function(data) {
             $('#calunaty-schedule-menu').hide();
 
@@ -230,14 +232,23 @@ if (window.rcmail) {
                 'confirmation'
             );
 
-            // Close compose window after a short delay
+            // Ensure no "discard" prompt fires
+            rcmail.env.is_sent = true;
+            rcmail.env.compose_dirty = false;
+            if (typeof rcmail.cmp_hash !== 'undefined') {
+                rcmail.cmp_hash = rcmail.compose_field_hash();
+            }
+            $(window).off('beforeunload');
+            window.onbeforeunload = null;
+
+            // Close compose window
             setTimeout(function() {
                 if (rcmail.env.extwin) {
                     window.close();
                 } else {
                     rcmail.command('list', '', rcmail.gui_objects.messagelist);
                 }
-            }, 1500);
+            }, 800);
         });
 
         function calunaty_do_schedule(send_at) {
@@ -259,6 +270,7 @@ if (window.rcmail) {
             var from = $('[name="_from"]').val() || rcmail.env.sender || '';
             var recipients = [to, cc, bcc].filter(function(v) { return v; }).join(',');
 
+            // Validate recipient
             if (!to) {
                 rcmail.display_message(
                     rcmail.get_label('calunaty_plus.schedule_no_recipient'),
@@ -267,9 +279,10 @@ if (window.rcmail) {
                 return;
             }
 
-            if (!subject && !body) {
+            // Validate subject
+            if (!subject) {
                 rcmail.display_message(
-                    rcmail.get_label('calunaty_plus.schedule_no_content'),
+                    rcmail.get_label('calunaty_plus.schedule_no_subject'),
                     'error'
                 );
                 return;
@@ -295,6 +308,15 @@ if (window.rcmail) {
                 + body;
 
             var lock = rcmail.set_busy(true, 'loading');
+
+            // Mark compose as "sent" to prevent "Discard changes?" dialog
+            rcmail.env.is_sent = true;
+            if (rcmail.env.draft_id) {
+                rcmail.env.draft_id = null;
+            }
+            // Remove beforeunload handler set by Roundcube compose
+            $(window).off('beforeunload');
+            window.onbeforeunload = null;
 
             rcmail.http_post('plugin.calunaty_schedule', {
                 _send_at: send_at,
@@ -401,6 +423,78 @@ if (window.rcmail) {
                     rcmail.command('compose', '', null, null);
                 }
             }, 500);
+        });
+
+        // =====================================================================
+        // ARCHIVE
+        // =====================================================================
+
+        rcmail.register_command('plugin.calunaty_archive', function() {
+            var uids = '';
+            if (rcmail.env.uid) {
+                uids = rcmail.env.uid;
+            } else if (rcmail.message_list) {
+                uids = rcmail.message_list.get_selection().join(',');
+            }
+            if (!uids) return;
+
+            var lock = rcmail.set_busy(true, 'loading');
+            rcmail.http_post('plugin.calunaty_archive', {
+                _uid: uids,
+                _mbox: rcmail.env.mailbox
+            }, lock);
+        }, false);
+
+        // Enable archive button when messages are selected
+        if (rcmail.message_list) {
+            rcmail.message_list.addEventListener('select', function(list) {
+                rcmail.enable_command('plugin.calunaty_archive', list.get_selection().length > 0);
+            });
+        }
+
+        // Enable in message view
+        if (rcmail.env.uid) {
+            rcmail.enable_command('plugin.calunaty_archive', true);
+        }
+
+        // Archive done callback
+        rcmail.addEventListener('plugin.calunaty_archive_done', function(data) {
+            rcmail.display_message(
+                rcmail.get_label('calunaty_plus.archive_success'),
+                'confirmation'
+            );
+
+            if (data.uids) {
+                var uidList = String(data.uids).split(',');
+                if (rcmail.message_list) {
+                    for (var i = 0; i < uidList.length; i++) {
+                        rcmail.message_list.remove_row(uidList[i]);
+                    }
+                }
+            }
+
+            // If viewing a single message, advance to next or go back to list
+            if (rcmail.env.action === 'show') {
+                if (rcmail.env.next_uid) {
+                    rcmail.command('show', rcmail.env.next_uid);
+                } else {
+                    rcmail.command('list', '', rcmail.gui_objects.messagelist);
+                }
+            }
+        });
+
+        // Keyboard shortcut: "A" for archive
+        $(document).on('keydown', function(e) {
+            // Only trigger if not typing in an input/textarea/contenteditable
+            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA'
+                || e.target.isContentEditable) return;
+            // Only "a" without modifiers
+            if (e.key === 'a' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+                if (rcmail.commands['plugin.calunaty_archive']) {
+                    e.preventDefault();
+                    rcmail.command('plugin.calunaty_archive');
+                }
+            }
         });
 
     }); // end rcmail.addEventListener('init')

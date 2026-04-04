@@ -56,6 +56,15 @@
 #calunaty-schedule-wrapper {
     margin-left: 6px;
     vertical-align: middle;
+    position: relative;
+    display: inline-block;
+}
+
+#calunaty-schedule-menu {
+    top: 100%;
+    left: 0;
+    bottom: auto;
+    margin-top: 4px;
 }
 
 .calunaty-schedule-btn {
@@ -67,6 +76,18 @@
     font-family: "Font Awesome 5 Free", "FontAwesome";
     font-weight: 900;
     margin-right: 4px;
+}
+
+/* ===== Archive button ===== */
+.toolbar a.calunaty-archive::before {
+    content: "\f187"; /* FontAwesome archive icon */
+    font-family: "Font Awesome 5 Free", "FontAwesome";
+    font-weight: 900;
+    font-size: 1.2em;
+}
+
+.toolbar a.calunaty-archive .inner {
+    display: inline;
 }
 
 /* ===== Undo Send bar ===== */

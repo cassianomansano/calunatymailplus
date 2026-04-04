@@ -31,6 +31,16 @@ $labels['schedule_cancel_btn'] = 'Cancelar';
 $labels['schedule_no_recipient'] = 'Preencha o destinatário antes de agendar.';
 $labels['schedule_no_content'] = 'Escreva algo antes de agendar o envio.';
 
+$labels['schedule_no_subject'] = 'Preencha o assunto antes de agendar.';
+
+// Archive
+$labels['archive'] = 'Arquivar';
+$labels['archive_title'] = 'Arquivar e-mail';
+$labels['archive_success'] = 'E-mail arquivado com sucesso';
+$labels['archive_folder'] = 'Arquivadas';
+$labels['scheduled_folder'] = 'Agendadas';
+$labels['snoozed_folder'] = 'Adiadas';
+
 // Undo send
 $labels['undo_send'] = 'Desfazer envio';
 $labels['sending_message'] = 'Enviando...';
@@ -44,3 +54,4 @@ $messages = [];
 $messages['snooze_error'] = 'Erro ao adiar o e-mail.';
 $messages['schedule_error'] = 'Erro ao agendar o envio.';
 $messages['invalid_date'] = 'Data inválida. Escolha uma data no futuro.';
+$messages['archive_error'] = 'Erro ao arquivar o e-mail.';

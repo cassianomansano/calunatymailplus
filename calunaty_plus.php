@@ -68,6 +68,27 @@ class calunaty_plus extends rcube_plugin
                 $this->ensure_folder($this->rcmail->config->get('calunaty_schedule_folder', 'Agendados'));
             }
 
+            // --- ARCHIVE ---
+            if ($this->rcmail->config->get('calunaty_enable_archive', true)) {
+                if ($this->rcmail->action === '' || $this->rcmail->action === 'show') {
+                    $this->add_button([
+                        'type'       => 'link',
+                        'label'      => 'calunaty_plus.archive',
+                        'command'    => 'plugin.calunaty_archive',
+                        'class'      => 'button calunaty-archive disabled',
+                        'classact'   => 'button calunaty-archive',
+                        'title'      => 'calunaty_plus.archive_title',
+                        'domain'     => $this->ID,
+                        'innerclass' => 'inner',
+                    ], 'toolbar');
+                }
+
+                $this->register_action('plugin.calunaty_archive', [$this, 'action_archive']);
+
+                // Ensure Arquivadas folder exists
+                $this->ensure_folder($this->rcmail->config->get('calunaty_archive_folder', 'Arquivadas'));
+            }
+
             // --- UNDO SEND ---
             if ($this->rcmail->config->get('calunaty_enable_undo_send', true)) {
                 $this->add_hook('message_before_send', [$this, 'hook_before_send']);
@@ -419,6 +440,51 @@ class calunaty_plus extends rcube_plugin
         $this->rcmail->output->command('plugin.calunaty_schedule_done', [
             'send_at_display' => $display_date,
         ]);
+        $this->rcmail->output->send();
+    }
+
+    // =========================================================================
+    // ARCHIVE
+    // =========================================================================
+
+    /**
+     * Handle archive AJAX request.
+     */
+    public function action_archive()
+    {
+        $uid  = rcube_utils::get_input_value('_uid', rcube_utils::INPUT_POST);
+        $mbox = rcube_utils::get_input_value('_mbox', rcube_utils::INPUT_POST);
+
+        if (empty($uid)) {
+            $this->rcmail->output->show_message('calunaty_plus.archive_error', 'error');
+            $this->rcmail->output->send();
+            return;
+        }
+
+        // Validate UID(s) are numeric (comma-separated)
+        if (!preg_match('/^[\d,]+$/', $uid)) {
+            $this->rcmail->output->show_message('calunaty_plus.archive_error', 'error');
+            $this->rcmail->output->send();
+            return;
+        }
+
+        // Sanitize mailbox name
+        $mbox = preg_replace('/[^\w\.\-\/]/', '', $mbox ?: 'INBOX');
+
+        $archive_folder = $this->rcmail->config->get('calunaty_archive_folder', 'Arquivadas');
+        $this->ensure_folder($archive_folder);
+
+        $storage = $this->rcmail->get_storage();
+        $moved = $storage->move_message($uid, $archive_folder, $mbox);
+
+        if ($moved) {
+            $this->rcmail->output->command('plugin.calunaty_archive_done', [
+                'uids' => $uid,
+            ]);
+        } else {
+            $this->rcmail->output->show_message('calunaty_plus.archive_error', 'error');
+        }
+
         $this->rcmail->output->send();
     }
 
