@@ -1,0 +1,150 @@
+/* Calunaty Plus - Elastic theme styles */
+
+/* ===== Snooze button ===== */
+.toolbar a.calunaty-snooze::before {
+    content: "\f017"; /* FontAwesome clock icon */
+    font-family: "Font Awesome 5 Free", "FontAwesome";
+    font-weight: 900;
+    font-size: 1.2em;
+}
+
+.toolbar a.calunaty-snooze .inner {
+    display: inline;
+}
+
+/* ===== Snooze / Schedule popover menus ===== */
+#calunaty-snooze-menu,
+#calunaty-schedule-menu {
+    position: absolute;
+    z-index: 10000;
+    background: #fff;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.15);
+    min-width: 220px;
+    padding: 4px 0;
+}
+
+#calunaty-snooze-menu .menu li a,
+#calunaty-schedule-menu .menu li a {
+    display: block;
+    padding: 8px 16px;
+    color: #333;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+#calunaty-snooze-menu .menu li a:hover,
+#calunaty-schedule-menu .menu li a:hover {
+    background-color: #f0f0f0;
+}
+
+#calunaty-snooze-custom,
+#calunaty-schedule-custom {
+    border-top: 1px solid #eee;
+    padding: 10px 12px;
+}
+
+#calunaty-snooze-custom input,
+#calunaty-schedule-custom input {
+    width: 100%;
+    margin-top: 4px;
+}
+
+/* ===== Schedule Send button (compose) ===== */
+#calunaty-schedule-wrapper {
+    margin-left: 6px;
+    vertical-align: middle;
+}
+
+.calunaty-schedule-btn {
+    position: relative;
+}
+
+.calunaty-schedule-btn .inner::before {
+    content: "\f073"; /* calendar icon */
+    font-family: "Font Awesome 5 Free", "FontAwesome";
+    font-weight: 900;
+    margin-right: 4px;
+}
+
+/* ===== Undo Send bar ===== */
+#calunaty-undo-bar {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 99999;
+    background: #333;
+    color: #fff;
+    padding: 12px 24px;
+    border-radius: 8px;
+    box-shadow: 0 4px 20px rgba(0,0,0,.3);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 14px;
+    transition: opacity .3s ease;
+}
+
+#calunaty-undo-bar.hiding {
+    opacity: 0;
+}
+
+#calunaty-undo-bar .undo-text {
+    flex: 1;
+}
+
+#calunaty-undo-bar .undo-timer {
+    min-width: 24px;
+    text-align: center;
+    font-weight: bold;
+    font-size: 16px;
+}
+
+#calunaty-undo-bar .undo-btn {
+    background: #4688f1;
+    color: #fff;
+    border: none;
+    padding: 6px 18px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+
+#calunaty-undo-bar .undo-btn:hover {
+    background: #3070d4;
+}
+
+/* ===== Progress bar inside undo bar ===== */
+#calunaty-undo-bar .undo-progress {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    height: 3px;
+    background: #4688f1;
+    border-radius: 0 0 8px 8px;
+    transition: width linear;
+}
+
+/* ===== Dark mode support ===== */
+@media (prefers-color-scheme: dark) {
+    #calunaty-snooze-menu,
+    #calunaty-schedule-menu {
+        background: #2a2a2a;
+        border-color: #444;
+    }
+
+    #calunaty-snooze-menu .menu li a,
+    #calunaty-schedule-menu .menu li a {
+        color: #ddd;
+    }
+
+    #calunaty-snooze-menu .menu li a:hover,
+    #calunaty-schedule-menu .menu li a:hover {
+        background-color: #3a3a3a;
+    }
+}
