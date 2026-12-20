@@ -41,20 +41,56 @@ Para P2, a documentação do Stalwart descreve autenticação IMAP como `<alvo>%
 
 ## 3. KingHost e DNS
 
-### Caixas confirmadas e endereços observados
+### Caixas e regras do painel KingHost
 
-Consulta no próprio servidor da automação por IMAP TLS usando as credenciais já configuradas. Foram realizadas consultas `LIST`, `STATUS`, `GETQUOTAROOT` e `SEARCH` após `EXAMINE`. Somente metadados foram coletados. Os tamanhos são os valores `STORAGE` informados pela KingHost, em KiB.
+Fonte principal: levantamento no painel administrativo, compartilhado por Cassiano. Foram conferidos o gerenciamento do domínio, a lista completa de contas (sem paginação), a busca por `custos`, os detalhes do Pega-Tudo e do alias `rh@`, os múltiplos recebimentos das 18 caixas e do alias, e os múltiplos envios das 18 caixas. O levantamento foi apenas de leitura.
 
-| Endereço em `@calunaty.com.br` | Uso / quota | Evidência |
-| --- | ---: | --- |
-| `calunaty` | 551.773 / 10.240.000 KiB | IMAP, 24 pastas e 84 mensagens na Entrada. Também aparece no Roundcube local. |
-| `automacao` | 5.845 / 1.024.000 KiB | IMAP, 2 pastas e 130 mensagens na Entrada. |
-| `atendimento`, `guilherme`, `ismael`, `luis`, `marcos`, `maykon`, `nicolas`, `renato` | Pendente por endereço | `SELECT username ... FROM users` no MariaDB do Roundcube. Indica cadastros locais, ainda sem confirmação administrativa de existência atual ou quota na KingHost. |
-| `custos` | Alias esperado para `calunaty` | Informado no PRD. Destino e tipo de conta aguardam confirmação no painel da KingHost. |
+| Caixa | Status | Espaço usado | Quota |
+| --- | --- | ---: | ---: |
+| `atendimento@calunaty.com.br` | Ativado | 298,249 Mb | 5000.00 Mb |
+| `automacao@calunaty.com.br` | Ativado | 5,468 Mb | 1000.00 Mb |
+| `calunaty@calunaty.com.br` | Ativado | 538,749 Mb | 10000.00 Mb |
+| `danillomochi@calunaty.com.br` | Ativado | 3,894 Mb | 5000.00 Mb |
+| `danilo@calunaty.com.br` | Ativado | 23,880 Mb | 5000.00 Mb |
+| `davi@calunaty.com.br` | Ativado | 62,945 Mb | 5000.00 Mb |
+| `eliabe@calunaty.com.br` | Ativado | 7,323 Mb | 5000.00 Mb |
+| `francisco@calunaty.com.br` | Ativado | 2,996 Mb | 5000.00 Mb |
+| `guilherme@calunaty.com.br` | Ativado | 47,275 Mb | 5000.00 Mb |
+| `gustavo@calunaty.com.br` | Desativado | 0,017 Mb | 5000.00 Mb |
+| `ismael@calunaty.com.br` | Desativado | 472,180 Mb | 5000.00 Mb |
+| `lael@calunaty.com.br` | Ativado | 2,240 Mb | 5000.00 Mb |
+| `marcos@calunaty.com.br` | Ativado | 600,950 Mb | 5000.00 Mb |
+| `marcosvinicius@calunaty.com.br` | Ativado | 58,739 Mb | 5000.00 Mb |
+| `maykon@calunaty.com.br` | Ativado | 20,441 Mb | 5000.00 Mb |
+| `naoresponda@calunaty.com.br` | Ativado | 683,841 Mb | 1000.00 Mb |
+| `nicolas@calunaty.com.br` | Ativado | 1.033,364 Mb | 5000.00 Mb |
+| `renato@calunaty.com.br` | Desativado | 72,993 Mb | 5000.00 Mb |
+
+São **18 caixas**, 15 ativas e 3 desativadas, com **3.935,544 Mb** em uso e **87.000 Mb** de quota nominal somada, preservando a unidade apresentada pelo painel. O cabeçalho do plano mostra **84,96 GB usados e 20 contas**. Seu total não foi reconciliado com a listagem do domínio. A listagem é a base para dimensionar o domínio. Confirmar o volume por pasta no pré-sync antes de reservar capacidade ou estimar duração.
+
+| Origem | Regra | Destino | Mantém cópia? |
+| --- | --- | --- | --- |
+| `rh@calunaty.com.br` | Alias | `nicolas@calunaty.com.br` | Não exibido. Alias sem caixa própria. |
+| Pega-Tudo | Catch-all ativo | `calunaty@calunaty.com.br` | Não exibido. |
+| `marcos@calunaty.com.br` | Múltiplos recebimentos | `automacao@calunaty.com.br` | Sim, conforme descrição no painel. |
+| `nicolas@calunaty.com.br` | Múltiplos recebimentos | `automacao@calunaty.com.br` | Sim, conforme descrição no painel. |
+
+O painel mostrou **quatro regras**. Não foram encontrados múltiplos recebimentos nas demais caixas nem múltiplos envios. A categoria listas de distribuição não foi exibida nas telas e tipos disponíveis.
+
+**Divergência com o PRD:** `custos@` não aparece como caixa, alias ou regra. O Pega-Tudo direciona endereços inexistentes para `calunaty@`, portanto é o caminho provável para `custos@`. Falta um teste de entrega autorizado para confirmar. Antes de M1, decidir se o destino deve preservar o Pega-Tudo, usar um alias explícito para `custos@`, ou preservar ambos.
+
+### Conferência por IMAP e Roundcube
+
+Consulta no próprio servidor da automação por IMAP TLS, com as credenciais já configuradas. Foram realizadas consultas `LIST`, `STATUS`, `GETQUOTAROOT` e `SEARCH` após `EXAMINE`. Somente metadados foram coletados. Os valores IMAP são uma medição distinta do painel.
+
+| Caixa | Uso / quota por IMAP | Pastas | Mensagens na Entrada |
+| --- | ---: | ---: | ---: |
+| `calunaty@calunaty.com.br` | 551.773 / 10.240.000 KiB | 24 | 84 |
+| `automacao@calunaty.com.br` | 5.845 / 1.024.000 KiB | 2 | 130 |
+
+A consulta `SELECT username ... FROM users` no MariaDB interno encontrou nove endereços locais. O painel confirma que alguns desses cadastros correspondem a caixas desativadas e lista caixas que nunca apareceram no Roundcube consultado.
 
 A busca pelo remetente exato do PRD retornou **uma mensagem** na Entrada de `calunaty@`. A mensagem não foi aberta, exportada ou executada. A fixture original poderá ser capturada separadamente para os testes das etapas seguintes.
-
-**Lacuna do M0:** falta acesso administrativo de leitura ou exportação de **Gerenciar E-mails** da KingHost. As credenciais IMAP encontradas dão visibilidade às duas caixas acima, sem enumerar o domínio inteiro. Faltam caixas adicionais, quotas e uso das oito restantes, aliases, múltiplos recebimentos, encaminhamentos externos, listas e eventual catch-all. Solicitar acesso pelo cofre ou exportação do painel. O histórico de possíveis encaminhamentos para `automacao@` precisa de conferência nessa mesma fonte. [Contas e redirecionamentos no painel KingHost](https://king.host/wiki/artigo/como-criar-uma-conta-de-alias/), [uso e tamanho de caixa](https://king.host/wiki/artigo/editar-tamanho-email/).
 
 ### DNS atual
 
@@ -106,9 +142,9 @@ A CT 203 [roundcube-calunaty-ct - pve01] executa Apache, Roundcube **1.6.20**, P
 
 ## 7. Riscos e recomendação para M1
 
-**NO-GO para M1 e para a troca de MX.** A migração permanece viável com inventário autorizado, piloto aprovado e teste de entregabilidade.
+**NO-GO para M1 e para a troca de MX.** O inventário do painel está registrado. A virada continua condicionada ao piloto, ao teste de entregabilidade e às decisões sobre recebimento e retenção.
 
-1. **Cobertura de caixas e aliases.** Obter o inventário administrativo KingHost antes de criar caixas reais ou dimensionar a cópia. Confirmar `custos@`, todos os demais destinos e como tratar pastas ou mensagens mantidas só em Thunderbird, Outlook e celulares.
+1. **Caixas e regras de recebimento.** Decidir como preservar o histórico das três caixas desativadas sem reativar acesso indevidamente e como tratar o Pega-Tudo e `custos@`. Validar as duas cópias para `automacao@` e o alias `rh@`. Reconciliar o uso do plano com a listagem do domínio, medir o volume por pasta e identificar mensagens mantidas só em Thunderbird, Outlook e celulares.
 2. **Ambiente compartilhado.** Confirmar com Cassiano se o isolamento desejado é o fluxo existente com `Domain` e relay exclusivo ou se exige um objeto `Tenant`. Definir como testar treino e regras sem alterar o comportamento dos outros domínios. A regra de trabalho é encaminhar spam sempre a Junk.
 3. **Saída.** Aprovar rota SMTP2GO Calunaty e verificar que o provisionamento preserve a rota de relatórios e a da SuperForms. Testar entrega em Gmail e Outlook antes de publicar MX.
 4. **Continuidade.** Ensaiar cópia e restauração, medir contagens de pastas, confirmar cópia externa e monitoramento. Planejar sync incremental após a troca e reconciliação de mensagens recebidas nos dois servidores em caso de rollback. Conferir automações dependentes de IMAP, incluindo o leitor de códigos de `calunaty@` e `automacao@`.
